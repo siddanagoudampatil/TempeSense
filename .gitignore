@@ -47,3 +47,12 @@ htmlcov/
 *~
 .DS_Store
 eval/results/
+
+.env
+.venv/
+.venv-1/
+__pycache__/
+*.patch
+run*.txt
+update-*.zip
+eval/results/

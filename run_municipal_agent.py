@@ -19,12 +19,14 @@ import os
 import re
 import sys
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Type
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Type
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator
 import requests
 
+from narrator import narrate
+from planner import plan_request
 from scope_guard import classify_request, drop_unrequested_restriction_filter, has_time_cue, masked_blocks, split_multiword_like
 from date_windows import (
     named_window_in,
@@ -75,17 +77,24 @@ def validate_sql_tokens(where_clause: str, valid_fields: Set[str]) -> List[str]:
 # would undercut the City's address masking.
 SENSITIVE_OUT_FIELDS = {"Latitude", "Longitude"}
 
+# Always returned, whatever the model asks for: the id to cite plus the what, when and where of a record.
+OFFENSES_REQUIRED_FIELDS = ("PrimaryKey", "OccurrenceDatetime", "OffenseCustom", "ObfuscatedAddress")
+CLOSURES_REQUIRED_FIELDS = ("PermitNumber", "StreetLocation", "StartDate", "EndDate", "RestrictionType")
 
-def sanitize_out_fields(value: Any, valid_fields: Set[str], default: str) -> str:
+
+def sanitize_out_fields(
+    value: Any, valid_fields: Set[str], default: str, required: Sequence[str] = ()
+) -> str:
     """Normalise the LLM's out_fields into a safe comma-separated string.
 
-    Accepts a string or a list; trims spaces; drops unknown and sensitive fields; and falls back
-    to `default` for "*" or when nothing valid remains.
+    Accepts a string or a list; trims spaces; drops unknown and sensitive fields; falls back to
+    `default` for "*" or when nothing valid remains; and always keeps the `required` fields
+    (record id, date, what and where) so every answer can be cited, whatever the model chose.
     """
     if isinstance(value, (list, tuple)):
         value = ",".join(str(x) for x in value)
-    if not isinstance(value, str) or not value.strip():
-        return default
+    if not isinstance(value, str):
+        value = ""
     valid_upper = {f.upper(): f for f in valid_fields}
     blocked = {f.upper() for f in SENSITIVE_OUT_FIELDS}
     kept: List[str] = []
@@ -96,7 +105,9 @@ def sanitize_out_fields(value: Any, valid_fields: Set[str], default: str) -> str
         canonical = valid_upper.get(name.upper())
         if canonical and canonical.upper() not in blocked and canonical not in kept:
             kept.append(canonical)
-    return ",".join(kept) if kept else default
+    chosen = kept if kept else [f.strip() for f in default.split(",")]
+    must = [f for f in required if f in valid_fields]
+    return ",".join(must + [f for f in chosen if f not in must])
 
 
 # ==============================================================================
@@ -233,7 +244,7 @@ class GeneralOffensesQueryArgs(BaseModel):
     @classmethod
     def clean_out_fields(cls, v: Any) -> Any:
         """Accept lists, trim spaces, drop unknown/sensitive fields, never request "*"."""
-        return sanitize_out_fields(v, GENERAL_OFFENSES_VALID_FIELDS, DEFAULT_OFFENSES_OUT_FIELDS)
+        return sanitize_out_fields(v, GENERAL_OFFENSES_VALID_FIELDS, DEFAULT_OFFENSES_OUT_FIELDS, OFFENSES_REQUIRED_FIELDS)
 
     @field_validator("order_by_fields", mode="before")
     @classmethod
@@ -455,7 +466,7 @@ class StreetClosuresQueryArgs(BaseModel):
     @classmethod
     def clean_out_fields(cls, v: Any) -> Any:
         """Accept lists, trim spaces, drop unknown/sensitive fields, never request "*"."""
-        return sanitize_out_fields(v, STREET_CLOSURES_VALID_FIELDS, DEFAULT_CLOSURES_OUT_FIELDS)
+        return sanitize_out_fields(v, STREET_CLOSURES_VALID_FIELDS, DEFAULT_CLOSURES_OUT_FIELDS, CLOSURES_REQUIRED_FIELDS)
 
     @field_validator("order_by_fields", mode="before")
     @classmethod
@@ -775,20 +786,27 @@ class MunicipalAgent:
         where = (getattr(args, "where", "") or "").upper()
         return [b for b in masked_blocks(user_query) if b not in where]
 
+    def _with_answer(self, result: Dict[str, Any], tool: Optional[BaseMunicipalTool]) -> Dict[str, Any]:
+        """Attach the plain-English answer and its grounding check to a result dict."""
+        built = narrate(result, self.now_fn(), tool)
+        result["answer"] = built["text"]
+        result["answer_ungrounded"] = built["ungrounded"]
+        return result
+
     def _stop(self, user_query: str, tool: BaseMunicipalTool, reason: str) -> Dict[str, Any]:
         """End a run cleanly with a readable reason instead of a traceback."""
         print(f"  [STOP] {reason}")
         print("\n" + "=" * 80)
         print("  AGENT STOPPED WITHOUT RESULTS")
         print("=" * 80 + "\n")
-        return {
+        return self._with_answer({
             "query": user_query,
             "tool": tool.name,
             "arguments": None,
             "record_count": 0,
             "records": [],
             "error": reason,
-        }
+        }, tool)
 
     def _llm_extract_parameters(
         self,
@@ -853,6 +871,34 @@ class MunicipalAgent:
             print(f"  [ERROR] LLM parameter extraction failed: {e}")
             raise
 
+    def _run_multi(self, user_query: str, plan: List[Tuple[str, str]]) -> Dict[str, Any]:
+        """Run each (tool, sub_question) on its own and combine the results."""
+        print("[STEP 0b: PLANNER] Question spans two datasets; running one query per tool:")
+        for tool_name, sub in plan:
+            print(f"  - {tool_name}: \"{sub}\"")
+        print()
+        parts = [self.run(sub, explicit_tool_name=tool_name) for tool_name, sub in plan]
+        answers = []
+        for (tool_name, sub), part in zip(plan, parts):
+            answers.append(f"Part {len(answers) + 1} - {sub}\n{part.get('answer', '')}")
+        combined_answer = "\n\n".join(answers)
+        print("\n[COMBINED ANSWER]")
+        print(combined_answer)
+        print()
+        return {
+            "query": user_query,
+            "tool": None,
+            "tools": [t for t, _ in plan],
+            "arguments": None,
+            "record_count": sum(p.get("record_count", 0) for p in parts),
+            "relaxed": any(p.get("relaxed") for p in parts),
+            "records": [r for p in parts for r in p.get("records", [])],
+            "parts": parts,
+            "error": "; ".join(p["error"] for p in parts if p.get("error")) or None,
+            "answer": combined_answer,
+            "answer_ungrounded": [u for p in parts for u in (p.get("answer_ungrounded") or [])],
+        }
+
     def run(
         self, user_query: str, explicit_tool_name: Optional[str] = None
     ) -> Dict[str, Any]:
@@ -866,7 +912,7 @@ class MunicipalAgent:
         if blocked is not None:
             status, message = blocked
             print(f"[STEP 0: SCOPE GATE] {status.upper()}: {message}\n")
-            return {
+            gated = {
                 "query": user_query,
                 "status": status,
                 "message": message,
@@ -876,6 +922,13 @@ class MunicipalAgent:
                 "record_count": 0,
                 "records": [],
             }
+            return self._with_answer(gated, None)
+
+        # Step 0b: a question that spans both datasets becomes one run per tool.
+        if not explicit_tool_name:
+            plan = plan_request(user_query)
+            if plan:
+                return self._run_multi(user_query, plan)
 
         # Step 1: Perception & Dynamic Intent Routing
         print("[STEP 1: PERCEPTION & INTENT MAPPING]")
@@ -998,18 +1051,25 @@ class MunicipalAgent:
         print(f"  [AUDIT] Provenance: Records retrieved live from {tool.endpoint}.")
         print("  [AUDIT] Factuality: Direct server records; zero synthetic or imputed entries.")
 
-        print("\n" + "=" * 80)
-        print("  AGENT EXECUTION COMPLETE")
-        print("=" * 80 + "\n")
-
-        return {
+        result = self._with_answer({
             "query": user_query,
             "tool": tool.name,
             "arguments": tool_args.model_dump(),
             "record_count": len(features),
             "relaxed": relaxed,
             "records": [f.get("attributes", {}) for f in features],
-        }
+        }, tool)
+        grounded = "all claims traced to the retrieved records" if not result["answer_ungrounded"] else \
+            f"UNGROUNDED: {result['answer_ungrounded']}"
+        print(f"  [AUDIT] Answer grounding: {grounded}.")
+
+        print("\n[ANSWER]")
+        print(result["answer"])
+
+        print("\n" + "=" * 80)
+        print("  AGENT EXECUTION COMPLETE")
+        print("=" * 80 + "\n")
+        return result
 
 
 # ==============================================================================

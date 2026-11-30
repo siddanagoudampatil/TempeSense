@@ -49,6 +49,8 @@ def score_record(rec: Dict[str, Any], q: Dict[str, Any], gold: Optional[Dict[str
         "id": q["id"], "dataset": q["dataset"], "category": q["category"], "expect": q["expect"],
         "system": rec["system"], "repeat": rec.get("repeat", 0), "status": status,
         "crashed": status == "crashed", "latency_s": rec.get("latency_s"), "llm_calls": rec.get("llm_calls"),
+        "has_answer": bool(rec.get("answer")),
+        "answer_grounded": bool(rec.get("answer")) and not rec.get("answer_ungrounded"),
     }
     expect = q["expect"]
     if expect == "answer":
@@ -106,6 +108,8 @@ def aggregate(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "false_negative_zero": _rate([r.get("false_negative_zero") for r in gold_rows]),
         "ids_missing_rate": _rate([r["ids_missing"] for r in ans if r["success"]]),
         "relaxed_rate": _rate([r.get("relaxed") for r in ans if r["success"]]),
+        "answer_coverage": _rate([r.get("has_answer", False) for r in rows]),
+        "grounded_answer_rate": _rate([r["answer_grounded"] for r in rows if r.get("has_answer")]),
         "behavior_accuracy": _rate([r["behavior_correct"] for r in behav]),
         "median_latency_s": statistics.median(lat) if lat else None,
         "mean_llm_calls": _mean([r.get("llm_calls") for r in rows]),

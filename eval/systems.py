@@ -214,6 +214,8 @@ def normalize(raw: Dict[str, Any]) -> Dict[str, Any]:
         "ids_missing": bool(records) and bool(id_field) and not ids,
         "n_records": len(records),
         "relaxed": bool(raw.get("relaxed")),
+        "answer": raw.get("answer"),
+        "answer_ungrounded": raw.get("answer_ungrounded"),
     }
 
 

@@ -370,7 +370,7 @@ def test_ours_audit_requeries_same_filter_asking_only_for_the_id(monkeypatch):
     raw = {"tool": CLO, "arguments": {"where": "StreetLocation LIKE '%MILL%'", "date_range": "today",
                                       "out_fields": "StreetLocation", "result_record_count": 7}}
     assert system.audit_ids(raw) == ["T9", "T7"]
-    assert sent["outFields"] == "PermitNumber" and sent["resultRecordCount"] == 7
+    assert "PermitNumber" in sent["outFields"].split(",") and sent["resultRecordCount"] == 7
     assert "MILL" in sent["where"] and "2026-06-17 07:00:00" in sent["where"]
 
 
@@ -397,3 +397,20 @@ def test_relaxed_rate_is_reported():
     rows = [metrics.score_record(_rec(ids=["T1"], n_records=1, relaxed=r), _q("C03"), gold) for r in (True, False, False, False)]
     assert metrics.aggregate(rows)["relaxed_rate"] == 0.25
     assert "Relaxed-query rate" in report.build_markdown(rows, {})
+
+
+def test_answer_metrics_are_scored_and_reported():
+    gold = {"ids": ["T1"], "count": 1, "error": None}
+    good = _rec(ids=["T1"], n_records=1, answer="I found 1 permit.", answer_ungrounded=[])
+    bad = _rec(ids=["T1"], n_records=1, answer="I found 9 permits.", answer_ungrounded=["count 9 does not match"])
+    none = _rec(ids=["T1"], n_records=1)                     # a system with no answer layer (B0, B1)
+    rows = [metrics.score_record(r, _q("C03"), gold) for r in (good, bad, none)]
+    agg = metrics.aggregate(rows)
+    assert agg["answer_coverage"] == pytest.approx(2 / 3) and agg["grounded_answer_rate"] == 0.5
+    md = report.build_markdown(rows, {})
+    assert "Grounded-answer rate" in md and "Runs with a plain-English answer" in md
+
+
+def test_normalize_keeps_the_answer_and_its_grounding():
+    n = normalize({"tool": CLO, "records": [], "answer": "hello", "answer_ungrounded": []})
+    assert n["answer"] == "hello" and n["answer_ungrounded"] == []

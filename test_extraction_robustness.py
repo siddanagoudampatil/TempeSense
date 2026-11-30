@@ -44,7 +44,8 @@ def agent(monkeypatch):
     ],
 )
 def test_out_fields_list_is_coerced_to_string(cls, fields):
-    assert cls(out_fields=fields).out_fields == ",".join(fields)
+    out = cls(out_fields=fields).out_fields
+    assert isinstance(out, str) and set(fields) <= set(out.split(","))   # coerced; required fields may be added
 
 
 @pytest.mark.parametrize("cls", [GeneralOffensesQueryArgs, StreetClosuresQueryArgs])

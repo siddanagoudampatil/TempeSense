@@ -294,3 +294,33 @@ def test_full_run_sends_the_weekend_window_the_question_asked_for(agent):
         result = agent.run("Is University Dr closed for construction this weekend?")
     assert result["record_count"] == 1 and result["arguments"]["date_range"] == "this_weekend"
     assert "StartDate <" in sent[0] and "EndDate >=" in sent[0] and "UNIVERSITY" in sent[0]
+
+
+# --------------------------------------------------------------- record id and citation fields are always returned
+OFF_REQ = ["PrimaryKey", "OccurrenceDatetime", "OffenseCustom", "ObfuscatedAddress"]
+CLO_REQ = ["PermitNumber", "StreetLocation", "StartDate", "EndDate", "RestrictionType"]
+
+
+@pytest.mark.parametrize("cls,required,asked", [
+    (agent_mod.GeneralOffensesQueryArgs, OFF_REQ, "PlaceName"),
+    (agent_mod.GeneralOffensesQueryArgs, OFF_REQ, ["CharacterArea"]),
+    (agent_mod.GeneralOffensesQueryArgs, OFF_REQ, "*"),
+    (agent_mod.GeneralOffensesQueryArgs, OFF_REQ, ""),
+    (agent_mod.StreetClosuresQueryArgs, CLO_REQ, "WorkType"),
+    (agent_mod.StreetClosuresQueryArgs, CLO_REQ, "*"),
+])
+def test_required_citation_fields_are_always_returned(cls, required, asked):
+    fields = cls(out_fields=asked).out_fields.split(",")
+    assert all(f in fields for f in required)
+    assert fields[0] == required[0]                       # the id comes first
+    assert len(fields) == len(set(fields))                # no duplicates
+
+
+def test_required_fields_do_not_reopen_the_sensitive_field_block():
+    fields = agent_mod.GeneralOffensesQueryArgs(out_fields="Latitude,Longitude,PlaceName").out_fields.split(",")
+    assert "Latitude" not in fields and "Longitude" not in fields and "PlaceName" in fields
+
+
+def test_model_choice_is_kept_alongside_required_fields():
+    fields = agent_mod.StreetClosuresQueryArgs(out_fields="WorkType,PermitAddress").out_fields.split(",")
+    assert {"WorkType", "PermitAddress"} <= set(fields)
