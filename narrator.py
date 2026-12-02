@@ -197,7 +197,13 @@ def _finish(lines, ids, dates, endpoint, dataset, result, now) -> Dict[str, Any]
     source = f"Source: City of Tempe Open Data, {dataset}" + (f" ({endpoint.rsplit('/query', 1)[0]})" if endpoint else "") + "."
     lines.append(source)
     text = "\n".join(lines).strip()
-    problems = check_grounding(text, set(ids), dates, len(result.get("records") or []))
+    problems = check_grounding(
+    text,
+    set(ids),
+    dates,
+    len(result.get("records") or []),
+    records=result.get("records") or [],
+)
     return _answer(text, ids, source, problems)
 
 
@@ -206,16 +212,92 @@ def _answer(text: str, ids: List[str], source: Optional[str], problems: List[str
 
 
 # ---------------------------------------------------------------- grounding check
-def check_grounding(text: str, record_ids: Set[str], allowed_dates: Set[str], record_count: int) -> List[str]:
-    """Claims in `text` that the retrieved data does not support. An empty list means fully grounded."""
+def check_grounding(
+    text: str,
+    record_ids: Set[str],
+    allowed_dates: Set[str],
+    record_count: int,
+    records: Optional[List[Dict[str, Any]]] = None,
+) -> List[str]:
+    """Return factual claims in text that are unsupported by retrieved records."""
+
     problems: List[str] = []
+
+    # Existing checks: IDs, dates, and record count.
     for token in set(_ID_TEXT.findall(text)):
         if token not in record_ids:
             problems.append(f"record id {token} is not in the returned records")
+
     for date in set(_DATE_TEXT.findall(text)):
         if date not in allowed_dates:
-            problems.append(f"date {date} is not in the returned records or the search window")
+            problems.append(
+                f"date {date} is not in the returned records or the search window"
+            )
+
     for match in _COUNT_TEXT.findall(text):
         if int(match) != record_count:
-            problems.append(f"count {match} does not match the {record_count} records returned")
+            problems.append(
+                f"count {match} does not match the {record_count} records returned"
+            )
+
+    if not records:
+        return problems
+
+    # Collect supported textual values from the retrieved records.
+    supported_streets = {
+        _title_street(_clean(value))
+        for rec in records
+        for field in ("StreetLocation", "LocationFrom", "LocationTo")
+        if (value := rec.get(field))
+    }
+
+    supported_work = {
+        _sentence_case(_clean(rec.get("WorkType")))
+        for rec in records
+        if rec.get("WorkType")
+    }
+
+    supported_offenses = {
+        clean_offense(rec.get("OffenseCustom"))
+        for rec in records
+        if rec.get("OffenseCustom")
+    }
+
+    # Check street/location claims.
+    street_pattern = re.compile(
+        r"\b(?:on|between|and)\s+"
+        r"([A-Z][A-Za-z0-9 ]*?(?:Ave|Blvd|Dr|St|Rd|Ln|Pkwy|Way))\b",
+        re.IGNORECASE,
+    )
+    for match in street_pattern.finditer(text):
+        claim = _title_street(match.group(1).strip())
+        if claim not in supported_streets:
+            problems.append(
+                f"location claim '{claim}' is not supported by the returned records"
+            )
+
+        # Check common work-type claims.
+    work_pattern = re.compile(
+        r"\bfor\s+([A-Za-z][A-Za-z ]+?)(?:\s+work)?[.,]",
+        re.IGNORECASE,
+    )
+    for match in work_pattern.finditer(text):
+        claim = _sentence_case(match.group(1).strip())
+        if claim not in supported_work:
+            problems.append(
+                f"work type claim '{claim}' is not supported by the returned records"
+            )
+
+            # Check explicit offense-type claims.
+    offense_pattern = re.compile(
+        r"\breports?\s+(?:an?|the)\s+([^.,]+)",
+        re.IGNORECASE,
+    )
+    for match in offense_pattern.finditer(text):
+        claim = _sentence_case(match.group(1).strip())
+        if claim not in supported_offenses:
+            problems.append(
+                f"offense claim '{claim}' is not supported by the returned records"
+            )
+
     return problems

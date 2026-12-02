@@ -200,6 +200,54 @@ def test_grounding_accepts_a_correct_claim_set():
     assert check_grounding("I found 2 offenses. TE202690001 on Oct 1, 2026.", {"TE202690001"}, {"Oct 1, 2026"}, 2) == []
 
 
+def test_grounding_flags_unsupported_street_claim():
+    records = [closure(StreetLocation="MILL AVE")]
+    problems = check_grounding(
+        "Roadway Closure on Apache Blvd.",
+        {"TCP261333"},
+        set(),
+        1,
+        records=records,
+    )
+    assert any("Apache Blvd" in p for p in problems)
+
+
+def test_grounding_flags_unsupported_work_type_claim():
+    records = [closure(WorkType="WATER LINE")]
+    problems = check_grounding(
+        "The closure is for sewer construction.",
+        {"TCP261333"},
+        set(),
+        1,
+        records=records,
+    )
+    assert any("sewer construction" in p.lower() for p in problems)
+
+
+def test_grounding_flags_unsupported_offense_claim():
+    records = [offense(OffenseCustom="[23H] THEFT OF BICYCLE")]
+    problems = check_grounding(
+        "The record reports an assault.",
+        {"TE202690001"},
+        set(),
+        1,
+        records=records,
+    )
+    assert any("assault" in p.lower() for p in problems)
+
+
+def test_grounding_accepts_supported_record_claims():
+    records = [closure()]
+    problems = check_grounding(
+        "Roadway Closure on Mill Ave for water line work.",
+        {"TCP261333"},
+        set(),
+        1,
+        records=records,
+    )
+    assert problems == []
+
+
 # --------------------------------------------------------------- inside the agent
 @pytest.fixture
 def agent(monkeypatch):
