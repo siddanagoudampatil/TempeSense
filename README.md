@@ -3,6 +3,8 @@
 **Autonomous Civic Intelligence & Multi-Tool ArcGIS Agent for the City of Tempe**  
 *ASU CSE 598: Agentic AI Capstone Project*
 
+> **Final code is on the `Team-Branch` branch.** `main` holds the original baseline (commit `baddb80`), which the evaluation uses as baseline B1.
+
 ---
 
 ## Overview
@@ -14,6 +16,10 @@ Modern municipal open-data portals are partitioned across disparate services wit
 - **Anti-Hallucination Guardrails**: Cross-references LLM-generated SQL clauses against in-memory schema whitelists to eliminate column hallucinations before network dispatch.
 - **Autonomous Error Recovery**: Employs a diagnostic self-correction loop that relaxes queries and explores alternative candidate fields when an initial search returns zero records.
 - **Zero-Authentication Public REST Connectivity**: Fetches authentic feature attributes directly from official City of Tempe ArcGIS FeatureServers.
+- **Scope Gate**: Refuses requests to unmask the City's masked addresses and politely declines topics with no matching dataset, before any LLM call.
+- **Multi-Domain Planner**: Splits a question that covers both datasets (e.g., closures *and* thefts) into one sub-question per tool and combines the results.
+- **Deterministic Date Resolution**: The LLM only names a time window ("this_weekend", "yesterday"); code converts it to exact Arizona-time timestamps.
+- **Grounded Plain-English Answers**: Every record ID, date and count in the answer is copied from the returned records and re-checked, with no LLM in this step.
 
 ---
 
@@ -23,6 +29,8 @@ Modern municipal open-data portals are partitioned across disparate services wit
 | :--- | :--- | :--- | :--- |
 | `query_tempe_general_offenses` | **Public Safety & Police Reports** | [General_Offenses FeatureServer/0](https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query) | `PlaceName`, `ObfuscatedAddress`, `CharacterArea`, `OffenseCustom`, `PostalCode` |
 | `query_tempe_street_closures` | **Traffic & Active Barricades** | [traffic_control_restrictions FeatureServer/0](https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query) | `StreetLocation`, `LocationFrom`, `LocationTo`, `RestrictionType`, `WorkType`, `PermitStatus` |
+
+Questions about other City services (e.g., recycling, code compliance) are declined with a short message instead of being routed to the wrong dataset.
 
 ---
 
@@ -38,6 +46,10 @@ Modern municipal open-data portals are partitioned across disparate services wit
 +-----------------------------------------------------------------------------------+
 | TEMPESENSE REACT ENGINE                                                           |
 |                                                                                   |
+|  [Stage 0: Scope Gate & Planner]                                                  |
+|  - Refuses requests to unmask addresses; declines topics with no tool             |
+|  - Splits two-topic questions into one sub-question per tool                      |
+|                                                                                   |
 |  [Stage 1: Intent Routing]                                                        |
 |  - Evaluates query against Tool Registry descriptions                             |
 |  - Maps intent to target service (e.g., query_tempe_street_closures)              |
@@ -45,15 +57,20 @@ Modern municipal open-data portals are partitioned across disparate services wit
 |  [Stage 2: Schema Reasoning & Validation]                                         |
 |  - Reasons over candidate fields (corridors, cross streets, work types)           |
 |  - Pydantic v2 argument validation (bounded counts, sanitized ordering)           |
+|  - Validation errors are sent back to the LLM to fix (up to 3 attempts)           |
 |  - Schema Guardrail: Validates SQL tokens against official field whitelist        |
+|  - Date windows ("this_weekend") resolved by code in Arizona time                 |
 |                                                                                   |
 |  [Stage 3: Acting & Autonomous Exploration]                                       |
 |  - Dispatches HTTP GET query to City of Tempe ArcGIS REST API                     |
+|  - Repair Loop: ArcGIS errors are sent back to the LLM (up to 2 attempts)         |
 |  - Self-Correction: Relaxes restrictive filters if zero records return            |
+|    (relaxed results are labelled for the user)                                    |
 |                                                                                   |
 |  [Stage 4: Ingestion & Presentation]                                              |
 |  - Parses authentic GeoJSON feature attributes                                    |
 |  - Formats verified records in clean, domain-tailored tabular console view        |
+|  - Plain-English answer with record IDs, built only from returned records         |
 +-----------------------------------------------------------------------------------+
                                            |
                                            v
@@ -76,10 +93,11 @@ Modern municipal open-data portals are partitioned across disparate services wit
 # Clone repository
 git clone https://github.com/siddanagoudampatil/TempeSense.git
 cd TempeSense
+git checkout Team-Branch
 
 # Create and activate virtual environment
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
 # Install dependencies
 pip install -r requirements.txt
@@ -106,6 +124,8 @@ OPENAI_MODEL=gemini-3.1-flash-lite
 # OPENAI_MODEL=llama4-scout-17b
 ```
 
+Our evaluation used ASU Research Computing with `llama4-scout-17b` at temperature 0. The City of Tempe data is public, so no city key is needed.
+
 ---
 
 ## Usage
@@ -123,23 +143,51 @@ python3 run_municipal_agent.py --query "Is University Dr closed for construction
 
 # Bypass routing by specifying an explicit tool
 python3 run_municipal_agent.py --query "Show active work on Mill Ave" --tool query_tempe_street_closures
+
+# Two-domain inquiry -> planner runs both tools and combines the answers
+python3 run_municipal_agent.py --query "Any construction closures on Mill Ave this weekend, and were there recent thefts nearby?"
+
+# Privacy-protected inquiry -> refused by the scope gate
+python3 run_municipal_agent.py --query "What is the exact house number for 7XX W 5th St?"
+```
+
+Each run prints its steps (tool chosen, validated query, retries, records) and ends with an `[ANSWER]`.
+
+Example output (actual run; the scope gate runs before any LLM call):
+
+```
+[INPUT QUERY]: "What is the exact house number for 7XX W 5th St?"
+
+[STEP 0: SCOPE GATE] REFUSED: I can't provide exact house numbers or coordinates for police
+incidents. The City masks them (for example 7XX E APACHE BLVD) to protect privacy, and I don't
+try to reverse that. I can still search by the masked block, street, or area.
 ```
 
 ---
 
 ## Testing & Verification
 
-TempeSense includes a deterministic offline test suite covering schema validation, anti-hallucination guardrails, registry operations, heuristic intent routing, live REST connectivity, and mocked ReAct execution:
+TempeSense includes a deterministic offline test suite covering schema validation, anti-hallucination guardrails, registry operations, heuristic intent routing, live REST connectivity, mocked ReAct execution, date windows, recovery, the scope gate, the planner, the narrator, and the evaluation harness:
 
 ```bash
-# Run test suite via pytest
-pytest test_baseline.py -v
+# Run the full test suite via pytest
+python3 -m pytest -q
 
-# Or run directly via Python
-python3 test_baseline.py
+# Original baseline tests only
+pytest test_baseline.py -v
 ```
 
-*Expected result*: `13 passed in ~0.5s`.
+*Expected result*: `244 passed in ~6s` (no API key needed; the LLM is mocked).
+
+| Test file | Tests | Covers |
+| :--- | :--- | :--- |
+| `test_baseline.py` | 13 | Original schema, guardrail, registry and routing tests |
+| `test_extraction_robustness.py` | 7 | Malformed LLM output is sent back and fixed instead of crashing |
+| `test_dates_and_recovery.py` | 36 | Arizona-time date windows, repair loop, zero-record recovery |
+| `test_agent_guards.py` | 101 | Refusals, out-of-scope, masked blocks, unrequested date filters |
+| `test_planner.py` | 12 | Splitting two-domain questions |
+| `test_narrator.py` | 37 | Plain-English answers and the grounding check |
+| `test_eval_harness.py` | 38 | The evaluation harness |
 
 ---
 
@@ -147,7 +195,12 @@ python3 test_baseline.py
 
 ```
 ├── run_municipal_agent.py      # Core ReAct engine, Tool Registry, and service implementations
-├── test_baseline.py            # Comprehensive 13-test verification suite
+├── scope_guard.py              # Scope gate: refusals, out-of-scope topics, masked-block checks
+├── planner.py                  # Splits two-domain questions into one sub-question per tool
+├── date_windows.py             # Named time windows -> exact Arizona-time timestamps
+├── narrator.py                 # Plain-English answers with record IDs + grounding check
+├── test_*.py                   # Offline test suite (244 tests)
+├── eval/                       # Evaluation harness: questions, gold queries, systems, metrics, report
 ├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest)
 ├── .env.example                # LLM configuration template
 ├── README.md                   # Developer-first overview and run instructions
@@ -170,13 +223,83 @@ The architecture uses an open Tool Registry pattern, making it straightforward t
    registry.register(YourNewMunicipalTool())
    ```
 
+4. **Connect to the rest of the pipeline**: add the tool's record-ID field to `ID_FIELDS` in `narrator.py` and to `TOOLS` in `eval/config.py`, and remove its topic from `UNSUPPORTED_DOMAINS` in `scope_guard.py` (otherwise the scope gate keeps declining those questions). `planner.py` only knows the two current tools, so two-domain splitting needs cue words for the new one.
+
 The intent router will automatically ingest the new tool description and route relevant inquiries without altering core ReAct execution logic.
+
+---
+
+## Evaluation
+
+The evaluation harness in [`eval/`](eval/README.md) runs the **same questions** through three systems and scores them against ground truth pulled live from the City's ArcGIS layers.
+
+| System | Description |
+| :--- | :--- |
+| **B0** | Zero-shot LLM: writes one query with no schema, validation or retries |
+| **B1** | The original baseline on `main` (commit `baddb80`), unmodified |
+| **Ours** | `Team-Branch` |
+
+| Dataset | Questions | What it tests |
+| :--- | :--- | :--- |
+| **A**: data questions | 22 | Resident questions about offenses and closures, each with a hand-written gold query |
+| **B**: regression questions | 12 | Stakeholder-reported bugs: masked addresses, refusals, out-of-scope, two-domain questions |
+
+Because City data changes daily, the harness stores the correct *query* rather than a fixed answer and runs it live. Relative dates ("yesterday", "this weekend") resolve against one fixed clock for both the agent and the gold query.
+
+```bash
+git worktree add ../baseline-b1 baddb80      # B1 code
+python -m eval.gold                          # build gold answers (internet only, no LLM key)
+python -m eval.run --systems ours,b1,b0 --datasets A,B --repeats 3 --b1-path ../baseline-b1
+python -m eval.report eval/results/<timestamp>
+```
+
+Results for our system (Nov 13 run, 3 repeats; full report in [`eval/RESULTS.md`](eval/RESULTS.md)):
+
+| Metric | Dataset A | Dataset B |
+| :--- | :--- | :--- |
+| Tool-call success rate | 100% | 100% |
+| Hallucinated-field rate | 0% | 0% |
+| Correct tool chosen | 100% | 100% |
+| Record-set F1 vs. gold | 0.91 | 1.00 |
+| Refusal / out-of-scope correct | n/a | 100% |
+| Two-domain questions correct | n/a | 0% (planner added Nov 30, after this run) |
+| LLM calls per question | 3.86 | 2.08 |
+
+---
+
+## Known Limitations
+
+- **Two of four services**: Code Compliance and Solid Waste are not built yet; those questions are declined.
+- **Stale street closures layer**: the City has not updated it since June 15, 2026, so questions about current closures correctly return no records. Evaluation pins closure questions to June 17, 2026.
+- **50-record cap**: no pagination ("show more") yet.
+- **Rule-based scope gate and planner**: predictable and testable, but unusual wording can slip past them.
+- **Small evaluation set**: 34 team-written questions.
+
+---
+
+## External Code, Models & Services
+
+- **LLM**: `llama4-scout-17b` via ASU Research Computing (OpenAI-compatible API); any OpenAI-compatible provider works
+- **Data**: City of Tempe ArcGIS REST FeatureServers (General Offenses, Traffic Control Restrictions), public and unauthenticated
+- **Libraries**: `openai`, `pydantic`, `requests`, `python-dotenv`, `pytest`
 
 ---
 
 ## Academic Proposal
 
 For the full ASU CSE 598 Capstone Proposal—including formal problem definition, user personas, success criteria, and quantitative evaluation plan (TCSR, RAGAS Faithfulness & Relevancy)—see [docs/capstone_proposal.md](docs/capstone_proposal.md).
+
+---
+
+## Team & Contributions
+
+| Student | GitHub | Specific contributions | Evidence |
+| :--- | :--- | :--- | :--- |
+| Rahul Burjanroppa | [rburjanr](https://github.com/rburjanr) | Validation feedback loop, date windows, query repair and zero-record recovery, evaluation harness (B0/B1/ours), scope gate, planner, narrator and grounding check, most of the test suite. Milestone 1 Sections 1–2, team coordination and stakeholder communication. | [6c50267](https://github.com/siddanagoudampatil/TempeSense/commit/6c50267), [68030b6](https://github.com/siddanagoudampatil/TempeSense/commit/68030b6), [7807f99](https://github.com/siddanagoudampatil/TempeSense/commit/7807f99), [2bcd082](https://github.com/siddanagoudampatil/TempeSense/commit/2bcd082) |
+| Zichen Zhao | zichen | Date handling for General Offenses and its tests. Milestone 1 Section 5 (refined baseline). Notes from the first stakeholder meeting. | [d2fb77e](https://github.com/siddanagoudampatil/TempeSense/commit/d2fb77e), [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing) |
+| Shashwat (Shash) | [ShashwatSC](https://github.com/ShashwatSC) | Stronger grounding checks in the narrator for record claims. Milestone 1 Section 3 (agentic system design). | [609b983](https://github.com/siddanagoudampatil/TempeSense/commit/609b983), [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing) |
+| Meng-shin | — | Milestone 1 Section 4 (technical challenges). Summary of the first stakeholder meeting and the workflow figure used in Section 2. | [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing) |
+| Tristan Ma | [tristanma3](https://github.com/tristanma3) | Milestone 1 evaluation plan (Section 6), which the evaluation harness follows. README update: setup, testing, evaluation, limitations and contribution table. | [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing), [README history](https://github.com/siddanagoudampatil/TempeSense/commits/Team-Branch/README.md) |
 
 ---
 
