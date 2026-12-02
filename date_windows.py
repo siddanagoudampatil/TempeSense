@@ -40,6 +40,17 @@ def _first_of_month(year: int, month: int) -> date:
     return date(year, month, 1)
 
 
+_ROLLING = re.compile(r"^(last|next)_(\d{1,3})_(days?|weeks?|months?)$")
+_ROLLING_MAX = {"day": 366, "week": 52, "month": 24}
+
+
+def _add_months(d: date, months: int) -> date:
+    """Same day of the month, `months` away; clamped to the month's last day (Mar 31 - 1 month = Feb 28)."""
+    first = _first_of_month(d.year, d.month + months)
+    next_first = _first_of_month(first.year, first.month + 1)
+    return first + timedelta(days=min(d.day, (next_first - first).days) - 1)
+
+
 def _normalize(spec: str) -> str:
     s = (spec or "").strip()
     if _EXPLICIT.match(s):
@@ -96,8 +107,24 @@ def resolve_date_window(spec: str, now: Optional[datetime] = None) -> Tuple[date
     if s == "last_30_days":
         return _midnight(today - timedelta(days=30)), _midnight(today + timedelta(days=1))
 
+    rolling = _ROLLING.match(s)
+    if rolling:
+        direction, n, unit = rolling.group(1), int(rolling.group(2)), rolling.group(3).rstrip("s")
+        if n < 1 or n > _ROLLING_MAX[unit]:
+            raise ValueError(f"date_range {spec!r}: N must be 1 to {_ROLLING_MAX[unit]} {unit}s")
+        if unit == "month":
+            if direction == "last":
+                start = _add_months(today, -n)
+                return _midnight(start), _midnight(today + timedelta(days=1))
+            return _midnight(today), _midnight(_add_months(today, n))
+        days = n * (7 if unit == "week" else 1)
+        if direction == "last":
+            return _midnight(today - timedelta(days=days)), _midnight(today + timedelta(days=1))
+        return _midnight(today), _midnight(today + timedelta(days=days))
+
     raise ValueError(
         f"unknown date_range {spec!r}; use one of {', '.join(NAMED_SPECS)} "
+        "last_N_days / last_N_weeks / last_N_months / next_N_days (N a whole number, e.g. last_90_days), "
         "or YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD"
     )
 
@@ -135,6 +162,20 @@ _NAMED_PATTERNS = {
 }
 
 
+_NUMBER_WORDS = {w: i for i, w in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve".split(), start=1)}
+_ROLLING_TEXT = re.compile(
+    r"\b(last|past|previous|next)\s+(\d{1,3}|" + "|".join(_NUMBER_WORDS) + r")\s+(day|week|month)s?\b", re.IGNORECASE)
+
+
+def _rolling_specs(text: str) -> set:
+    out = set()
+    for direction, n, unit in _ROLLING_TEXT.findall(text or ""):
+        n = int(n) if n.isdigit() else _NUMBER_WORDS[n.lower()]
+        out.add(f"{'next' if direction.lower() == 'next' else 'last'}_{n}_{unit.lower()}s")
+    return out
+
+
 def named_window_in(text: str) -> Optional[str]:
     """The one named window the question's wording points at ("last month" -> "last_month"), or None.
 
@@ -142,4 +183,5 @@ def named_window_in(text: str) -> Optional[str]:
     guessing which one applies would be worse than leaving the model's choice alone.
     """
     found = {spec for spec, pattern in _NAMED_PATTERNS.items() if pattern.search(text or "")}
+    found |= _rolling_specs(text)
     return next(iter(found)) if len(found) == 1 else None

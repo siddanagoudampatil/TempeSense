@@ -224,6 +224,7 @@ class GeneralOffensesQueryArgs(BaseModel):
         default=None,
         description=(
             "Time window the user asked about, e.g. today, yesterday, this_weekend, last_week, "
+            "last_N_days, last_N_weeks, last_N_months (e.g. last_90_days, last_3_months), "
             "or YYYY-MM-DD..YYYY-MM-DD. Converted to exact dates by code; the model never writes dates."
         ),
     )
@@ -236,6 +237,7 @@ class GeneralOffensesQueryArgs(BaseModel):
         if not isinstance(v, str) or not is_valid_date_spec(v):
             raise ValueError(
                 f"date_range {v!r} is not valid; use one of {', '.join(NAMED_SPECS)} "
+                "last_N_days / last_N_weeks / last_N_months / next_N_days (N a whole number, e.g. last_90_days), "
                 "or YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD"
             )
         return v.strip()
@@ -323,7 +325,8 @@ class GeneralOffensesTool(BaseMunicipalTool):
         "3. If a district/campus is mentioned, search CharacterArea.\n"
         "4. If an offense category is requested alongside a location, combine with AND:\n"
         "   e.g. CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'\n"
-        "5. If the user mentions a time ('today', 'yesterday', 'this weekend', 'last week'), set date_range to a valid named window. "
+        "5. If the user mentions a time ('today', 'yesterday', 'this weekend', 'last week', 'last 3 months'), set date_range to a valid named window "
+        "or a rolling window written last_N_days, last_N_weeks or last_N_months (e.g. last_90_days, last_3_months). "
         "Keep date_range null when no time period is requested.\n"
         "6. SPECIFIC CATEGORY FIRST: when the user names a specific kind of crime, filter OffenseCustom on the most specific word they used, "
         "not on the broad family. Match ONE distinctive word: 'license plate thefts' -> OffenseCustom LIKE '%PLATE%' (not '%THEFT%'). "
@@ -458,6 +461,7 @@ class StreetClosuresQueryArgs(BaseModel):
         if not isinstance(v, str) or not is_valid_date_spec(v):
             raise ValueError(
                 f"date_range {v!r} is not valid; use one of {', '.join(NAMED_SPECS)} "
+                "last_N_days / last_N_weeks / last_N_months / next_N_days (N a whole number, e.g. last_90_days), "
                 "or YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD"
             )
         return v.strip()
@@ -544,7 +548,7 @@ class StreetClosuresTool(BaseMunicipalTool):
         "then use RestrictionType LIKE '%Closure%'. Never write NOT LIKE on RestrictionType.\n"
         "5. If the user mentions a time ('today', 'this weekend', 'next week', 'in March'), set date_range to one of: "
     "today, tomorrow, yesterday, this_weekend, next_weekend, this_week, next_week, last_week, this_month, next_month, last_month, "
-    "next_7_days, next_30_days, last_7_days, last_30_days, or YYYY-MM-DD, or YYYY-MM-DD..YYYY-MM-DD. "
+    "next_7_days, next_30_days, last_7_days, last_30_days, last_N_days, last_N_weeks, last_N_months (N a whole number, e.g. last_90_days or last_3_months), or YYYY-MM-DD, or YYYY-MM-DD..YYYY-MM-DD. "
     "For 'active', 'current' or 'ongoing' work with no time given, use today. "
     "Otherwise leave date_range null: a past-tense verb ('was', 'were') or the absence of a time word is NOT a time period.\n"
         "6. If no specific filter applies, default to '1=1'.\n\n"
@@ -659,12 +663,31 @@ class MunicipalAgent:
                 "or set it in your environment to run the agent."
             )
 
+    def _client(self):
+        """OpenAI-compatible client with a bounded wait; the SDK retries timeouts with backoff."""
+        from openai import OpenAI
+
+        return OpenAI(
+            base_url=self.base_url, api_key=self.api_key,
+            timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
+            max_retries=int(os.getenv("LLM_MAX_RETRIES", "2")),
+        )
+
+    def check_gateway(self, timeout: float = 30.0) -> Optional[str]:
+        """One tiny LLM call. Returns None if the gateway answers, otherwise a one-line reason."""
+        try:
+            self._client().with_options(timeout=timeout, max_retries=0).chat.completions.create(
+                model=self.model, messages=[{"role": "user", "content": "Say OK"}], max_tokens=5)
+            return None
+        except Exception as exc:  # noqa: BLE001
+            return f"{type(exc).__name__}: {exc}"
+
     def _llm_route_intent(self, user_query: str) -> str:
         """Evaluate user inquiry and dynamically select target tool from the registry."""
         try:
             from openai import OpenAI
 
-            client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+            client = self._client()
             routing_prompt = (
                 "You are the perception and intent routing engine for TempeSense, "
                 "an autonomous civic AI agent for the City of Tempe.\n"
@@ -819,7 +842,7 @@ class MunicipalAgent:
         try:
             from openai import OpenAI
 
-            client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+            client = self._client()
             messages = [
                 {"role": "system", "content": active_tool.system_prompt + self._date_context()},
                 {"role": "user", "content": query},
@@ -1094,9 +1117,14 @@ def main():
         default=None,
         help="Explicit tool name to bypass dynamic intent routing (e.g. query_tempe_street_closures).",
     )
+    parser.add_argument("--check", action="store_true", help="only test whether the LLM gateway answers")
     args = parser.parse_args()
 
     agent = TempeSenseAgent()
+    if args.check:
+        problem = agent.check_gateway()
+        print("LLM gateway OK" if problem is None else f"LLM gateway NOT answering: {problem}")
+        return
     agent.run(args.query, explicit_tool_name=args.tool)
 
 
