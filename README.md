@@ -177,7 +177,7 @@ python3 -m pytest -q
 pytest test_baseline.py -v
 ```
 
-*Expected result*: `244 passed in ~6s` (no API key needed; the LLM is mocked).
+*Expected result*: `273 passed in ~3s` (no API key needed; the LLM is mocked).
 
 | Test file | Tests | Covers |
 | :--- | :--- | :--- |
@@ -186,8 +186,21 @@ pytest test_baseline.py -v
 | `test_dates_and_recovery.py` | 36 | Arizona-time date windows, repair loop, zero-record recovery |
 | `test_agent_guards.py` | 101 | Refusals, out-of-scope, masked blocks, unrequested date filters |
 | `test_planner.py` | 12 | Splitting two-domain questions |
-| `test_narrator.py` | 37 | Plain-English answers and the grounding check |
+| `test_rolling_windows.py` | 18 | Rolling windows such as `last_90_days` and `next_2_weeks` |
+| `test_narrator.py` | 41 | Plain-English answers and the grounding check |
 | `test_eval_harness.py` | 38 | The evaluation harness |
+| `test_report_tool.py` | 7 | The HTML test report below |
+
+### Readable Test Report
+
+The terminal output of pytest is hard to scan, so `tools/test_report.py` runs the same suite and writes one HTML page you can open in a browser:
+
+```bash
+python tools/test_report.py --open            # run all tests and open reports/test_report.html
+python tools/test_report.py -- -k planner     # pass extra arguments to pytest after --
+```
+
+The page shows a map of every test grouped by file (one square per test, coloured by result; click a square to jump to it), each file as an expandable section with readable test names, search and pass/fail filters, the source code of each test, and the full traceback of any failure. It also prints a per-file summary in the terminal. It uses only the Python standard library, and its exit code is pytest's. A sample report from the final commit is in [`reports/test_report.html`](reports/test_report.html).
 
 ---
 
@@ -199,7 +212,9 @@ pytest test_baseline.py -v
 ├── planner.py                  # Splits two-domain questions into one sub-question per tool
 ├── date_windows.py             # Named time windows -> exact Arizona-time timestamps
 ├── narrator.py                 # Plain-English answers with record IDs + grounding check
-├── test_*.py                   # Offline test suite (244 tests)
+├── test_*.py                   # Offline test suite (273 tests)
+├── tools/test_report.py        # Runs the tests and writes a readable HTML report
+├── reports/test_report.html    # Sample test report
 ├── eval/                       # Evaluation harness: questions, gold queries, systems, metrics, report
 ├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest)
 ├── .env.example                # LLM configuration template
@@ -299,7 +314,7 @@ For the full ASU CSE 598 Capstone Proposal—including formal problem definition
 | Zichen Zhao | zichen | Date handling for General Offenses and its tests. Milestone 1 Section 5 (refined baseline). Notes from the first stakeholder meeting. | [d2fb77e](https://github.com/siddanagoudampatil/TempeSense/commit/d2fb77e), [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing) |
 | Shashwat (Shash) | [ShashwatSC](https://github.com/ShashwatSC) | Stronger grounding checks in the narrator for record claims. Milestone 1 Section 3 (agentic system design). | [609b983](https://github.com/siddanagoudampatil/TempeSense/commit/609b983), [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing) |
 | Meng-shin | ryan91021 | Milestone 1 Section 4 (technical challenges). Summary of the first stakeholder meeting and the workflow figure used in Section 2. Created an additional dataset and completed the analysis for Milestone 2 Section 3. Designed and created the final project poster.| [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing), [Milestone 2 report](https://docs.google.com/document/d/1cjaRlTHk9tTsB2UsUGqGjXeFyk_G4JeW/edit?usp=sharing&ouid=109010755831402380098&rtpof=true&sd=true), [Poster](https://docs.google.com/presentation/d/1oLd42TabxrMQKpiapp8Bk8mBbOIDuobC/edit?usp=sharing&ouid=109010755831402380098&rtpof=true&sd=true)|
-| Tristan Ma | [tristanma3](https://github.com/tristanma3) | Designed the evaluation methodology (Milestone 1, Section 6) that the evaluation harness follows. Pair-programmed with Shash on the narrator's grounding check: street, work-type and offense-type claims are now verified against the returned records, with new tests. Reviewed Milestone 1 sections before submission. Updated the README: setup, testing, evaluation, limitations and contribution table. | [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing), [609b983](https://github.com/siddanagoudampatil/TempeSense/commit/609b983) (with Shash), [329c9f6](https://github.com/siddanagoudampatil/TempeSense/commit/329c9f6) |
+| Tristan Ma | [tristanma3](https://github.com/tristanma3) | Designed the evaluation methodology (Milestone 1, Section 6) that the evaluation harness follows. Pair-programmed with Shash on the narrator's grounding check: street, work-type and offense-type claims are now verified against the returned records, with new tests. Built the HTML test report (`tools/test_report.py`) with its tests. Reviewed Milestone 1 sections before submission. Updated the README: setup, testing, evaluation, limitations and contribution table. | [Milestone 1 report](https://docs.google.com/document/d/1VVLKH56LPPo_R7LSSBQ6aSyKe3Ag2-eo/edit?usp=sharing), [609b983](https://github.com/siddanagoudampatil/TempeSense/commit/609b983) (with Shash), [test_report.py](https://github.com/siddanagoudampatil/TempeSense/blob/Team-Branch/tools/test_report.py), [329c9f6](https://github.com/siddanagoudampatil/TempeSense/commit/329c9f6) |
 
 ---
 
