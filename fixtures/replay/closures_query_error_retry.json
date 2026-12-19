@@ -1,0 +1,55 @@
+{
+  "description": "Street Closures: ArcGIS rejects the query once (error code 400), the repair resends the identical request, and the second response succeeds.",
+  "tool": null,
+  "query": "Are there lane restrictions on Sample Ave?",
+  "llm_replies": [
+    {"tool_name": "query_tempe_street_closures", "reasoning": "Lane restriction question."},
+    {"where": "StreetLocation LIKE '%SAMPLE%'"},
+    {"where": "StreetLocation LIKE '%SAMPLE%'"}
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%SAMPLE%'",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {"status_code": 200, "payload": {"error": {"code": 400, "message": "Unable to complete operation.", "details": []}}}
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%SAMPLE%'",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {"attributes": {"PermitNumber": "SYN-TCP-02", "StreetLocation": "SAMPLE AVE", "RestrictionType": "Multiple Restrictions", "WorkType": "Utility", "PermitStatus": "Extended"}}
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_street_closures",
+    "llm_calls": 3,
+    "arcgis_requests": 2,
+    "record_count": 1,
+    "output_contains": ["[QUERY ERROR] ArcGIS rejected the query: Unable to complete operation.", "[STEP 3b: AGENTIC SELF-CORRECTION LOOP]", "SYN-TCP-02"]
+  }
+}

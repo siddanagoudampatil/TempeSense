@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    name: Offline tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      # From here on the test process refuses outbound connections (see conftest.py
+      # and network_guard.py). Live checks stay skipped: TEMPESENSE_LIVE_TESTS is unset.
+      - name: Offline test suite
+        env:
+          TEMPESENSE_BLOCK_NETWORK: "1"
+        run: python -m pytest -v
+
+      - name: Replay scenarios (run twice, results must match)
+        run: |
+          python replay_scenarios.py | tee replay-first.txt
+          python replay_scenarios.py > replay-second.txt
+          diff replay-first.txt replay-second.txt

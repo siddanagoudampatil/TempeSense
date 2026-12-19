@@ -1,0 +1,60 @@
+{
+  "description": "Street Closures: the closure-only query finds nothing, and the relaxed corridor query returns broader results.",
+  "tool": "query_tempe_street_closures",
+  "query": "Is Example Rd closed for construction?",
+  "llm_replies": [
+    {"where": "StreetLocation LIKE '%EXAMPLE%' AND RestrictionType LIKE '%Closure%'", "order_by_fields": "StartDate DESC"},
+    {"where": "StreetLocation LIKE '%EXAMPLE%'", "order_by_fields": "StartDate DESC"}
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%EXAMPLE%' AND RestrictionType LIKE '%Closure%'",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "StartDate DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {"status_code": 200, "payload": {"features": []}}
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%EXAMPLE%'",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "StartDate DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {"attributes": {"PermitNumber": "SYN-TCP-01", "StreetLocation": "EXAMPLE RD", "LocationFrom": "SAMPLE AVE", "LocationTo": "DEMO ST", "RestrictionType": "Minor Restrictions", "WorkType": "Paving", "PermitStatus": "Issued"}}
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_street_closures",
+    "llm_calls": 2,
+    "arcgis_requests": 2,
+    "record_count": 1,
+    "broadened_from_where": "StreetLocation LIKE '%EXAMPLE%' AND RestrictionType LIKE '%Closure%'",
+    "detail_contains": ["The original query returned no records."],
+    "output_contains": [
+      "[STEP 4: BROADER RESULTS — THE ORIGINAL QUERY RETURNED NO RECORDS]",
+      "Changed where: StreetLocation LIKE '%EXAMPLE%' AND RestrictionType LIKE '%Closure%' -> StreetLocation LIKE '%EXAMPLE%'",
+      "SYN-TCP-01"
+    ]
+  }
+}

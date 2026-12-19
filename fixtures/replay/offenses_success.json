@@ -1,0 +1,45 @@
+{
+  "description": "General Offenses: LLM routing, a lowercase filter and two-field sort canonicalized before sending, and a response whose coordinates are dropped.",
+  "tool": null,
+  "query": "Show the two most recent thefts in the downtown sector.",
+  "llm_replies": [
+    {"tool_name": "query_tempe_general_offenses", "reasoning": "Public safety question."},
+    {"where": "characterarea like '%DT%' and OffenseCustom LIKE '%THEFT%'", "result_record_count": 2, "order_by_fields": "occurrenceyear desc, OBJECTID DESC"}
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "f": "pjson",
+          "returnGeometry": "false",
+          "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+          "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+          "orderByFields": "OccurrenceYear DESC,OBJECTID DESC",
+          "resultRecordCount": "2"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {"attributes": {"PrimaryKey": "SYN-OFF-0001", "OffenseCustom": "[23H] THEFT OTHER", "CharacterArea": "DT", "ObfuscatedAddress": "1XX E EXAMPLE ST", "Latitude": 0.0, "Longitude": 0.0}},
+            {"attributes": {"PrimaryKey": "SYN-OFF-0002", "OffenseCustom": "[23F] THEFT FROM VEHICLE", "CharacterArea": "DT", "ObfuscatedAddress": "2XX W SAMPLE AVE", "Latitude": 0.0, "Longitude": 0.0}}
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_general_offenses",
+    "llm_calls": 2,
+    "arcgis_requests": 1,
+    "record_count": 2,
+    "records": [
+      {"PrimaryKey": "SYN-OFF-0001", "OffenseCustom": "[23H] THEFT OTHER", "CharacterArea": "DT", "ObfuscatedAddress": "1XX E EXAMPLE ST"},
+      {"PrimaryKey": "SYN-OFF-0002", "OffenseCustom": "[23F] THEFT FROM VEHICLE", "CharacterArea": "DT", "ObfuscatedAddress": "2XX W SAMPLE AVE"}
+    ],
+    "output_contains": ["Selected Tool:    query_tempe_general_offenses", "[STEP 4: RETRIEVED MUNICIPAL RECORDS]", "SYN-OFF-0002", "AGENT RUN FINISHED: success"]
+  }
+}

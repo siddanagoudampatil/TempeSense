@@ -1,0 +1,34 @@
+{
+  "description": "General Offenses: ArcGIS answers HTTP 503, so the run stops after one request with no LLM repair.",
+  "tool": "query_tempe_general_offenses",
+  "query": "Any burglaries near the sample plaza?",
+  "llm_replies": [
+    {"where": "PlaceName LIKE '%SAMPLE%' AND OffenseCustom LIKE '%BURGLARY%'"}
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "where": "PlaceName LIKE '%SAMPLE%' AND OffenseCustom LIKE '%BURGLARY%'",
+          "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {"status_code": 503, "payload": null}
+    }
+  ],
+  "expected": {
+    "outcome": "upstream_error",
+    "tool": "query_tempe_general_offenses",
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "record_count": 0,
+    "records": [],
+    "detail_contains": ["HTTP 503"],
+    "output_contains": ["Outcome:          upstream_error", "AGENT RUN FINISHED: upstream_error"]
+  }
+}

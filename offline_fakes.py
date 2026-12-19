@@ -33,6 +33,10 @@ class ScriptedLLM:
         self.calls: List[List[Dict[str, str]]] = []
         self.timeouts: List[float] = []
 
+    @property
+    def unused_replies(self) -> int:
+        return max(0, len(self._replies) - len(self.calls))
+
     def complete(self, messages: List[Dict[str, str]], timeout: float) -> str:
         self.calls.append(messages)
         self.timeouts.append(timeout)

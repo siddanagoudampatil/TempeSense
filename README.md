@@ -166,21 +166,51 @@ Upstream failure (HTTP 503)  | upstream_error  |         1 |               1 |  
 
 ## Testing & Verification
 
-The default test suite is offline and deterministic. It uses a scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) to cover the query contract, run outcomes, the shared budget, registry operations, and heuristic intent routing:
+All default checks are offline and deterministic: no API key, LLM, or network access is needed.
+
+### Offline Test Suite
+
+A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v
+pytest -v                               # 146 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 147 passed, 4 skipped (as in CI)
 ```
 
-*Expected result*: `124 passed, 4 skipped`.
+With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
 
-The four skipped tests call the live City of Tempe ArcGIS services (and the configured LLM gateway). Run them explicitly with:
+### Replay Scenarios
+
+Each fixture in `fixtures/replay/` replays a full CLI run through the real agent: scripted LLM replies, the exact ArcGIS requests the agent must send with the response for each, and the expected outcome and console output. Run them all with the network blocked:
+
+```bash
+python3 replay_scenarios.py
+```
+
+It prints one `PASS`/`FAIL` line per scenario (outcome, call counts, and a digest of the requests sent) and exits `1` on any failure. The output is identical from run to run.
+
+| Fixture | Tool | What it replays |
+| :--- | :--- | :--- |
+| `offenses_success.json` | General Offenses | LLM routing; a lowercase filter and two-field sort canonicalized before sending; coordinates in the response dropped |
+| `closures_zero_result_relaxation.json` | Street Closures | The original query returns nothing; the relaxed query's records are labeled as broader results |
+| `offenses_upstream_failure.json` | General Offenses | HTTP 503 ends the run as `upstream_error` after one request, with no LLM repair |
+| `closures_query_error_retry.json` | Street Closures | ArcGIS rejects the query once (code 400); the repair resends the identical request and the second response succeeds |
+
+A request matches a fixture entry only if the endpoint and every parameter value match (`where`, `orderByFields`, `outFields`, and the rest); parameter order does not matter. Identical requests receive their recorded responses in order. An unexpected request, an unused fixture response, or an unused scripted LLM reply fails the scenario; there is no network fallback. Fixtures are synthetic (record IDs start with `SYN-`) and hold no credentials, headers, prompts, or live municipal records; `test_replay.py` enforces this.
+
+### Live Checks (Opt-In)
+
+Four checks in `test_baseline.py` call the live City of Tempe ArcGIS services (two also reach the configured LLM gateway). They are skipped unless you opt in:
 
 ```bash
 TEMPESENSE_LIVE_TESTS=1 pytest test_baseline.py -v
 ```
 
-`python3 test_baseline.py` still runs the baseline checks without pytest and honors the same variable.
+Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combination. `python3 test_baseline.py` still runs the baseline checks without pytest and honors `TEMPESENSE_LIVE_TESTS`.
+
+### Continuous Integration
+
+`.github/workflows/ci.yml` runs on pushes to `main` and pull requests targeting `main`, on Python 3.10 and 3.12. After installing `requirements.txt`, it runs the offline suite with `TEMPESENSE_BLOCK_NETWORK=1`, then runs `replay_scenarios.py` twice and fails if the two outputs differ. CI needs no credentials, and live checks never run there.
 
 ---
 
@@ -193,6 +223,12 @@ TEMPESENSE_LIVE_TESTS=1 pytest test_baseline.py -v
 ├── test_baseline.py            # Baseline checks (live network checks are opt-in)
 ├── test_query_contract.py      # Query contract, response handling, and budget tests
 ├── test_agent_outcomes.py      # End-to-end run outcome tests
+├── replay_scenarios.py         # Replay transport, fixture loader, and replay runner
+├── test_replay.py              # Replay scenarios, matching rules, fixture hygiene, network guard
+├── network_guard.py            # In-process block on outbound network access
+├── conftest.py                 # Enables the guard when TEMPESENSE_BLOCK_NETWORK=1
+├── fixtures/replay/            # Synthetic replay scenarios (JSON)
+├── .github/workflows/ci.yml    # Offline CI on Python 3.10 and 3.12
 ├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest)
 ├── .env.example                # LLM configuration template
 ├── README.md                   # Developer-first overview and run instructions
