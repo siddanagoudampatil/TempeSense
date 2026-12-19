@@ -18,7 +18,11 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Set, Type
+import time
+from dataclasses import dataclass
+from typing import (
+    Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Protocol, Set, Tuple, Type,
+)
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -29,73 +33,603 @@ load_dotenv()
 
 
 # ==============================================================================
-# Schema Whitelist Guardrail
+# Query Contract
 # ==============================================================================
-def validate_sql_tokens(where_clause: str, valid_fields: Set[str]) -> List[str]:
-    """
-    Validates that every field referenced in the SQL WHERE clause belongs to
-    the verified schema, eliminating parameter hallucinations.
-    Returns a list of any invalid fields found.
-    """
-    if not where_clause or where_clause.strip() == "1=1":
-        return []
+# Precise coordinates are never requested, filtered on, or sorted by, even though
+# the General Offenses layer publishes them. No tool allowlist may contain them.
+RESTRICTED_LOCATION_FIELDS: FrozenSet[str] = frozenset(
+    {"Latitude", "Longitude", "XCoordinate", "YCoordinate"}
+)
 
-    # Strip single-quoted string literals so values aren't treated as field names
-    clean_sql = re.sub(r"'[^']*'", "", where_clause)
-    sql_tokens = {
-        "AND", "OR", "NOT", "LIKE", "IN", "IS", "NULL", "BETWEEN",
-        "DESC", "ASC", "1=1", "1", "0"
-    }
+MAX_RESULT_RECORD_COUNT = 50
+MAX_WHERE_CLAUSE_LENGTH = 2000
+MAX_STRING_LITERAL_LENGTH = 256
+MAX_WHERE_NESTING_DEPTH = 10
+MAX_SORT_FIELDS = 3
 
-    tokens = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", clean_sql)
-    valid_upper = {f.upper() for f in valid_fields}
-    invalid_fields = []
+WHERE_KEYWORDS: FrozenSet[str] = frozenset(
+    {"AND", "OR", "NOT", "LIKE", "IN", "IS", "NULL", "BETWEEN"}
+)
+
+# "!=" is accepted but sent to ArcGIS as "<>".
+COMPARISON_OPERATORS: FrozenSet[str] = frozenset({"=", "<>", "!=", "<", "<=", ">", ">="})
+
+_WHERE_TOKEN_PATTERN = re.compile(
+    r"""
+      (?P<space>\s+)
+    | (?P<string>'(?:[^']|'')*')
+    | (?P<number>-?\d+(?:\.\d+)?)
+    | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
+    | (?P<operator><=|>=|<>|!=|=|<|>)
+    | (?P<punctuation>[(),])
+    """,
+    re.VERBOSE,
+)
+
+_SORT_ITEM_PATTERN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\s+(ASC|DESC))?$", re.IGNORECASE)
+
+
+class QueryContractError(ValueError):
+    """A query request that violates the ArcGIS query contract; it is never dispatched."""
+
+    def __init__(self, problems: List[str]) -> None:
+        self.problems = list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+class _WhereToken(NamedTuple):
+    kind: str  # "string", "number", "name", "keyword", "operator" or "punctuation"
+    text: str
+    position: int
+
+
+def _tokenize_where(where_clause: str) -> List[_WhereToken]:
+    tokens: List[_WhereToken] = []
+    position = 0
+    while position < len(where_clause):
+        match = _WHERE_TOKEN_PATTERN.match(where_clause, position)
+        if match is None:
+            character = where_clause[position]
+            if character == "'":
+                raise QueryContractError([f"unterminated string literal at position {position}"])
+            raise QueryContractError(
+                [f"unsupported character {character!r} at position {position} in where clause"]
+            )
+        kind = match.lastgroup
+        text = match.group()
+        if kind == "name" and text.upper() in WHERE_KEYWORDS:
+            tokens.append(_WhereToken("keyword", text.upper(), position))
+        elif kind != "space":
+            tokens.append(_WhereToken(kind, text, position))
+        position = match.end()
+    return tokens
+
+
+def _describe_field_problem(field_name: str) -> str:
+    if field_name.upper() in {f.upper() for f in RESTRICTED_LOCATION_FIELDS}:
+        return f"field '{field_name}' is a restricted location field and may not be used"
+    return f"field '{field_name}' is not an allowed field for this dataset"
+
+
+class _WhereParser:
+    """
+    Recursive-descent checker for the supported WHERE grammar:
+
+        expression  := conjunction ("OR" conjunction)*
+        conjunction := negation ("AND" negation)*
+        negation    := "NOT" negation | "(" expression ")" | predicate
+        predicate   := "1" "=" "1"
+                     | FIELD comparison-operator literal
+                     | FIELD ["NOT"] "LIKE" string
+                     | FIELD ["NOT"] "IN" "(" literal ("," literal)* ")"
+                     | FIELD ["NOT"] "BETWEEN" literal "AND" literal
+                     | FIELD "IS" ["NOT"] "NULL"
+        literal     := string | number
+
+    Strings are single-quoted with '' as the escaped quote. Anything else
+    (functions, subqueries, comments, semicolons, double quotes, arithmetic,
+    field-to-field comparisons) is rejected. Unknown fields are collected so the
+    caller can report all of them at once.
+    """
+
+    def __init__(self, tokens: List[_WhereToken], fields_by_upper: Mapping[str, str]) -> None:
+        self._tokens = tokens
+        self._fields_by_upper = fields_by_upper
+        self._index = 0
+        self.field_problems: List[str] = []
+
+    def parse(self) -> None:
+        self._expression(depth=0)
+        if self._peek() is not None:
+            self._fail(f"unexpected {self._peek().text!r}")
+
+    def _peek(self) -> Optional[_WhereToken]:
+        return self._tokens[self._index] if self._index < len(self._tokens) else None
+
+    def _advance(self, expected: str) -> _WhereToken:
+        token = self._peek()
+        if token is None:
+            raise QueryContractError([f"where clause ended early; expected {expected}"])
+        self._index += 1
+        return token
+
+    def _accept(self, kind: str, text: str) -> bool:
+        token = self._peek()
+        if token is not None and token.kind == kind and token.text == text:
+            self._index += 1
+            return True
+        return False
+
+    def _expect(self, kind: str, text: str) -> None:
+        token = self._advance(repr(text))
+        if token.kind != kind or token.text != text:
+            self._fail(f"expected {text!r} but found {token.text!r}", token)
+
+    def _fail(self, message: str, token: Optional[_WhereToken] = None) -> None:
+        token = token or self._peek()
+        location = f" at position {token.position}" if token is not None else ""
+        raise QueryContractError([f"unsupported where clause syntax: {message}{location}"])
+
+    def _expression(self, depth: int) -> None:
+        self._conjunction(depth)
+        while self._accept("keyword", "OR"):
+            self._conjunction(depth)
+
+    def _conjunction(self, depth: int) -> None:
+        self._negation(depth)
+        while self._accept("keyword", "AND"):
+            self._negation(depth)
+
+    def _negation(self, depth: int) -> None:
+        if depth > MAX_WHERE_NESTING_DEPTH:
+            self._fail(f"nesting deeper than {MAX_WHERE_NESTING_DEPTH} levels")
+        if self._accept("keyword", "NOT"):
+            self._negation(depth + 1)
+        elif self._accept("punctuation", "("):
+            self._expression(depth + 1)
+            self._expect("punctuation", ")")
+        else:
+            self._predicate()
+
+    def _predicate(self) -> None:
+        subject = self._advance("a field name")
+        if subject.kind == "number":
+            self._tautology(subject)
+            return
+        if subject.kind != "name":
+            self._fail(f"expected a field name but found {subject.text!r}", subject)
+        if subject.text.upper() not in self._fields_by_upper:
+            problem = _describe_field_problem(subject.text)
+            if problem not in self.field_problems:
+                self.field_problems.append(problem)
+
+        negated = self._accept("keyword", "NOT")
+        if self._accept("keyword", "LIKE"):
+            self._string_literal()
+        elif self._accept("keyword", "IN"):
+            self._expect("punctuation", "(")
+            self._literal()
+            while self._accept("punctuation", ","):
+                self._literal()
+            self._expect("punctuation", ")")
+        elif self._accept("keyword", "BETWEEN"):
+            self._literal()
+            self._expect("keyword", "AND")
+            self._literal()
+        elif not negated and self._accept("keyword", "IS"):
+            self._accept("keyword", "NOT")
+            self._expect("keyword", "NULL")
+        elif not negated and self._peek() is not None and self._peek().kind == "operator":
+            self._advance("an operator")
+            self._literal()
+        else:
+            following = self._peek()
+            found = repr(following.text) if following else "end of clause"
+            self._fail(f"expected an operator after field '{subject.text}' but found {found}")
+
+    def _tautology(self, first: _WhereToken) -> None:
+        # "1=1" is the only literal-to-literal comparison the prompts ask for.
+        self._expect("operator", "=")
+        second = self._advance("'1'")
+        if first.text != "1" or second.text != "1":
+            self._fail("the only supported literal comparison is 1=1", first)
+
+    def _literal(self) -> None:
+        token = self._advance("a literal")
+        if token.kind == "string":
+            self._check_string_length(token)
+        elif token.kind != "number":
+            self._fail(f"expected a quoted string or number but found {token.text!r}", token)
+
+    def _string_literal(self) -> None:
+        token = self._advance("a quoted string")
+        if token.kind != "string":
+            self._fail(f"LIKE requires a quoted string pattern but found {token.text!r}", token)
+        self._check_string_length(token)
+
+    def _check_string_length(self, token: _WhereToken) -> None:
+        if len(token.text) - 2 > MAX_STRING_LITERAL_LENGTH:
+            self._fail(f"string literal longer than {MAX_STRING_LITERAL_LENGTH} characters", token)
+
+
+def _render_where(tokens: List[_WhereToken], fields_by_upper: Mapping[str, str]) -> str:
+    """Rebuild the clause from validated tokens so the server receives exactly what was checked."""
+    parts: List[str] = []
     for token in tokens:
-        if token.upper() in sql_tokens or token.isdigit():
+        if token.kind == "name":
+            text = fields_by_upper[token.text.upper()]
+        elif token.kind == "operator" and token.text == "!=":
+            text = "<>"
+        else:
+            text = token.text
+        if parts and parts[-1] != "(" and text not in (")", ","):
+            parts.append(" ")
+        parts.append(text)
+    return "".join(parts)
+
+
+def normalize_where_clause(where_clause: Any, allowed_fields: Set[str]) -> str:
+    """Validate a WHERE clause against the supported grammar and return its canonical form."""
+    if not isinstance(where_clause, str) or not where_clause.strip():
+        raise QueryContractError(["where clause is empty; use 1=1 to match all records"])
+    if len(where_clause) > MAX_WHERE_CLAUSE_LENGTH:
+        raise QueryContractError([f"where clause is longer than {MAX_WHERE_CLAUSE_LENGTH} characters"])
+
+    fields_by_upper = {field.upper(): field for field in allowed_fields}
+    tokens = _tokenize_where(where_clause)
+    parser = _WhereParser(tokens, fields_by_upper)
+    try:
+        parser.parse()
+    except QueryContractError as syntax_error:
+        raise QueryContractError(parser.field_problems + syntax_error.problems) from None
+    if parser.field_problems:
+        raise QueryContractError(parser.field_problems)
+    return _render_where(tokens, fields_by_upper)
+
+
+def normalize_out_fields(out_fields: Any, allowed_fields: Set[str]) -> Tuple[str, ...]:
+    """Resolve a comma-separated projection against the allowlist; "*" means every allowed field."""
+    if not isinstance(out_fields, str) or not out_fields.strip():
+        raise QueryContractError(["out_fields is empty"])
+    requested = [name.strip() for name in out_fields.split(",")]
+    if requested == ["*"]:
+        return tuple(sorted(allowed_fields))
+
+    fields_by_upper = {field.upper(): field for field in allowed_fields}
+    resolved: List[str] = []
+    problems: List[str] = []
+    for name in requested:
+        if name == "*":
+            problems.append("out_fields wildcard '*' must be used on its own")
+        elif not name:
+            problems.append("out_fields contains an empty field name")
+        elif name.upper() not in fields_by_upper:
+            problems.append(_describe_field_problem(name))
+        elif fields_by_upper[name.upper()] not in resolved:
+            resolved.append(fields_by_upper[name.upper()])
+    if problems:
+        raise QueryContractError(problems)
+    return tuple(resolved)
+
+
+def normalize_order_by(order_by_fields: Any, sortable_fields: Set[str]) -> Tuple[str, ...]:
+    """Validate every "Field [ASC|DESC]" item of a sort specification."""
+    if not isinstance(order_by_fields, str) or not order_by_fields.strip():
+        raise QueryContractError(["order_by_fields is empty"])
+    items = [item.strip() for item in order_by_fields.split(",")]
+    if len(items) > MAX_SORT_FIELDS:
+        raise QueryContractError([f"order_by_fields lists more than {MAX_SORT_FIELDS} sort fields"])
+
+    fields_by_upper = {field.upper(): field for field in sortable_fields}
+    normalized: List[str] = []
+    problems: List[str] = []
+    for item in items:
+        match = _SORT_ITEM_PATTERN.match(item)
+        if match is None:
+            problems.append(f"sort item {item!r} must be a field name optionally followed by ASC or DESC")
             continue
-        if token.upper() not in valid_upper:
-            invalid_fields.append(token)
-    return invalid_fields
+        field_name, direction = match.group(1), (match.group(2) or "ASC").upper()
+        if field_name.upper() not in fields_by_upper:
+            problems.append(
+                f"field '{field_name}' is not sortable; use one of {sorted(sortable_fields)}"
+            )
+            continue
+        normalized.append(f"{fields_by_upper[field_name.upper()]} {direction}")
+    if problems:
+        raise QueryContractError(problems)
+    return tuple(normalized)
+
+
+@dataclass(frozen=True)
+class ArcGISQueryRequest:
+    """A validated ArcGIS query. Build it only through build_query_request."""
+
+    endpoint: str
+    where: str
+    out_fields: Tuple[str, ...]
+    order_by_fields: Tuple[str, ...]
+    result_record_count: int
+
+    @property
+    def params(self) -> Dict[str, str]:
+        return {
+            "where": self.where,
+            "outFields": ",".join(self.out_fields),
+            "resultRecordCount": str(self.result_record_count),
+            "orderByFields": ",".join(self.order_by_fields),
+            "returnGeometry": "false",
+            "f": "pjson",
+        }
+
+    def as_arguments(self) -> Dict[str, Any]:
+        """The request in the tool-argument shape used by run() results."""
+        return {
+            "where": self.where,
+            "out_fields": ",".join(self.out_fields),
+            "result_record_count": self.result_record_count,
+            "order_by_fields": ", ".join(self.order_by_fields),
+        }
+
+
+def _check_tool_allowlists(tool: "BaseMunicipalTool") -> None:
+    exposed = set(tool.output_fields) | set(tool.sortable_fields)
+    leaked = exposed & RESTRICTED_LOCATION_FIELDS
+    if leaked:
+        # A configuration bug in the tool, not something the LLM can correct.
+        raise RuntimeError(f"{tool.name} allowlists include restricted fields {sorted(leaked)}")
+
+
+def build_query_request(tool: "BaseMunicipalTool", args: BaseModel) -> ArcGISQueryRequest:
+    """
+    The single construction and validation boundary for ArcGIS queries.
+
+    Checks the filter, every output field and every sort field, and the record
+    count, then returns the canonical request. Raises QueryContractError listing
+    every problem found so one correction prompt can address all of them.
+    """
+    _check_tool_allowlists(tool)
+    problems: List[str] = []
+    where = out_fields = order_by = None
+    try:
+        where = normalize_where_clause(getattr(args, "where", None), tool.output_fields)
+    except QueryContractError as error:
+        problems.extend(error.problems)
+    try:
+        out_fields = normalize_out_fields(getattr(args, "out_fields", None), tool.output_fields)
+    except QueryContractError as error:
+        problems.extend(error.problems)
+    try:
+        order_by = normalize_order_by(getattr(args, "order_by_fields", None), tool.sortable_fields)
+    except QueryContractError as error:
+        problems.extend(error.problems)
+
+    record_count = getattr(args, "result_record_count", None)
+    # Re-checked here because model_construct() and direct attribute assignment bypass pydantic.
+    if (
+        not isinstance(record_count, int)
+        or isinstance(record_count, bool)
+        or not 1 <= record_count <= MAX_RESULT_RECORD_COUNT
+    ):
+        problems.append(f"result_record_count must be an integer from 1 to {MAX_RESULT_RECORD_COUNT}")
+
+    if problems:
+        # The same field can be misused in several parts; report each problem once.
+        raise QueryContractError(list(dict.fromkeys(problems)))
+    return ArcGISQueryRequest(
+        endpoint=tool.endpoint,
+        where=where,
+        out_fields=out_fields,
+        order_by_fields=order_by,
+        result_record_count=record_count,
+    )
+
+
+# ==============================================================================
+# Run Budget
+# ==============================================================================
+class BudgetExhausted(RuntimeError):
+    """The run has used its allowance of LLM calls, ArcGIS requests, or wall-clock time."""
+
+
+class RunBudget:
+    """
+    Shared per-run allowance for LLM calls and ArcGIS requests, plus a wall-clock deadline.
+
+    Every outbound call must be charged before it is made; the returned timeout is
+    the caller's preferred timeout capped by the time left before the deadline.
+    """
+
+    def __init__(
+        self,
+        max_llm_calls: int = 5,
+        max_arcgis_requests: int = 3,
+        deadline_seconds: float = 120.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.max_llm_calls = max_llm_calls
+        self.max_arcgis_requests = max_arcgis_requests
+        self.deadline_seconds = deadline_seconds
+        self.llm_calls = 0
+        self.arcgis_requests = 0
+        self._clock = clock
+        self._deadline = clock() + deadline_seconds
+
+    def remaining_seconds(self) -> float:
+        return max(0.0, self._deadline - self._clock())
+
+    def start_llm_call(self, preferred_timeout: float) -> float:
+        timeout = self._capped_timeout(preferred_timeout)
+        if self.llm_calls >= self.max_llm_calls:
+            raise BudgetExhausted(f"LLM call budget of {self.max_llm_calls} exhausted")
+        self.llm_calls += 1
+        return timeout
+
+    def start_arcgis_request(self, preferred_timeout: float) -> float:
+        timeout = self._capped_timeout(preferred_timeout)
+        if self.arcgis_requests >= self.max_arcgis_requests:
+            raise BudgetExhausted(f"ArcGIS request budget of {self.max_arcgis_requests} exhausted")
+        self.arcgis_requests += 1
+        return timeout
+
+    def _capped_timeout(self, preferred_timeout: float) -> float:
+        remaining = self.remaining_seconds()
+        if remaining <= 0:
+            raise BudgetExhausted(f"run deadline of {self.deadline_seconds:g}s reached")
+        return min(preferred_timeout, remaining)
+
+
+# ==============================================================================
+# ArcGIS Transport & Dispatch
+# ==============================================================================
+ARCGIS_TIMEOUT_SECONDS = 15.0
+
+
+class ArcGISQueryError(RuntimeError):
+    """ArcGIS rejected the query itself (HTTP 400 or an error body with code 400); repairable."""
+
+
+class UpstreamError(RuntimeError):
+    """ArcGIS was unreachable, failed (5xx or other non-query error), or sent a malformed reply."""
+
+
+@dataclass(frozen=True)
+class TransportResponse:
+    status_code: int
+    payload: Any  # Parsed JSON body, or None when the body was not JSON.
+
+
+class ArcGISTransport(Protocol):
+    def send(self, request: ArcGISQueryRequest, timeout: float) -> TransportResponse:
+        """Perform one HTTP request; raise OSError (requests errors are OSErrors) if it fails."""
+        ...
+
+
+class RequestsTransport:
+    """Production transport: one HTTP GET per request, no retries."""
+
+    user_agent = "ASU-CSE598-AgenticAI/1.0 (TempeSense)"
+
+    def send(self, request: ArcGISQueryRequest, timeout: float) -> TransportResponse:
+        response = requests.get(
+            request.endpoint,
+            params=request.params,
+            headers={"User-Agent": self.user_agent},
+            timeout=timeout,
+        )
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        return TransportResponse(status_code=response.status_code, payload=payload)
+
+
+@dataclass(frozen=True)
+class ArcGISResponse:
+    request: ArcGISQueryRequest
+    status_code: int
+    features: List[Dict[str, Any]]
+
+
+class ArcGISClient:
+    """Dispatches ArcGIS queries; every request passes build_query_request and the run budget."""
+
+    def __init__(self, transport: ArcGISTransport, budget: RunBudget) -> None:
+        self._transport = transport
+        self._budget = budget
+
+    def fetch(self, tool: "BaseMunicipalTool", args: BaseModel) -> ArcGISResponse:
+        # Validate before charging the budget: a rejected query costs no request.
+        request = build_query_request(tool, args)
+        timeout = self._budget.start_arcgis_request(ARCGIS_TIMEOUT_SECONDS)
+        try:
+            response = self._transport.send(request, timeout)
+        except OSError as exc:
+            raise UpstreamError(f"ArcGIS request failed: {exc}") from exc
+        features = _features_from_response(response)
+        return ArcGISResponse(
+            request=request,
+            status_code=response.status_code,
+            features=_project_features(features, request.out_fields),
+        )
+
+
+def _features_from_response(response: TransportResponse) -> List[Any]:
+    payload = response.payload
+    if response.status_code == 400:
+        raise ArcGISQueryError(f"ArcGIS rejected the query (HTTP 400): {_error_text(payload)}")
+    if response.status_code != 200:
+        raise UpstreamError(f"ArcGIS returned HTTP {response.status_code}")
+    if not isinstance(payload, dict):
+        raise UpstreamError("ArcGIS returned a response that is not a JSON object")
+    # ArcGIS often reports query errors in a 200 body; only code 400 is the query's fault.
+    if "error" in payload:
+        error = payload["error"] if isinstance(payload["error"], dict) else {}
+        if error.get("code") == 400:
+            raise ArcGISQueryError(f"ArcGIS rejected the query: {_error_text(payload)}")
+        raise UpstreamError(f"ArcGIS returned an error: {_error_text(payload)}")
+    features = payload.get("features")
+    if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
+        raise UpstreamError("ArcGIS response has no valid 'features' list")
+    return features
+
+
+def _error_text(payload: Any) -> str:
+    if not isinstance(payload, dict) or not isinstance(payload.get("error"), dict):
+        return "no error details"
+    error = payload["error"]
+    details = error.get("details") or []
+    text = str(error.get("message", "unknown error"))
+    if isinstance(details, list) and details:
+        text += " (" + "; ".join(str(detail) for detail in details) + ")"
+    return text
+
+
+def _project_features(features: List[Dict[str, Any]], out_fields: Tuple[str, ...]) -> List[Dict[str, Any]]:
+    """Keep only requested attributes, so a server default can never surface other fields."""
+    allowed = set(out_fields)
+    return [
+        {"attributes": {k: v for k, v in (feature.get("attributes") or {}).items() if k in allowed}}
+        for feature in features
+    ]
 
 
 # ==============================================================================
 # Base Tool Interface
 # ==============================================================================
 class BaseMunicipalTool(abc.ABC):
-    """Abstract interface defining the contract for municipal query tools."""
+    """
+    Abstract interface defining the contract for municipal query tools.
+
+    output_fields is the explicit allowlist for projections and filters;
+    sortable_fields is the allowlist for orderByFields. Neither may contain
+    RESTRICTED_LOCATION_FIELDS. valid_schema_fields documents the full layer.
+    """
 
     name: str
     display_name: str
     description: str
     endpoint: str
     valid_schema_fields: Set[str]
+    output_fields: FrozenSet[str]
+    sortable_fields: FrozenSet[str]
     args_schema: Type[BaseModel]
     system_prompt: str
     zero_records_hint: str
 
     def validate_where_clause(self, where_clause: str) -> List[str]:
-        """Validates WHERE clause tokens against this tool's schema whitelist."""
-        return validate_sql_tokens(where_clause, self.valid_schema_fields)
+        """Return the contract problems in a WHERE clause; an empty list means it is valid."""
+        try:
+            normalize_where_clause(where_clause, self.output_fields)
+        except QueryContractError as error:
+            return error.problems
+        return []
 
-    def execute(self, args: BaseModel) -> Dict[str, Any]:
-        """Executes an HTTP GET query against this tool's ArcGIS FeatureServer endpoint."""
-        params = {
-            "where": getattr(args, "where", "1=1"),
-            "outFields": getattr(args, "out_fields", "*"),
-            "resultRecordCount": getattr(args, "result_record_count", 5),
-            "orderByFields": getattr(args, "order_by_fields", "OBJECTID DESC"),
-            "returnGeometry": "false",
-            "f": "pjson",
-        }
-        headers = {"User-Agent": "ASU-CSE598-AgenticAI/1.0 (TempeSense)"}
-        response = requests.get(
-            self.endpoint, params=params, headers=headers, timeout=15
-        )
-        response.raise_for_status()
-        data = response.json()
-        if "error" in data:
-            raise RuntimeError(f"ArcGIS REST Error: {data['error']}")
-        return data
+    def execute(
+        self, args: BaseModel, transport: Optional[ArcGISTransport] = None
+    ) -> Dict[str, Any]:
+        """Run one validated query outside an agent run and return {"features": [...]}."""
+        client = ArcGISClient(transport or RequestsTransport(), RunBudget(max_llm_calls=0, max_arcgis_requests=1))
+        return {"features": client.fetch(self, args).features}
 
     @abc.abstractmethod
     def display_records(self, features: List[Dict[str, Any]]) -> None:
@@ -140,6 +674,36 @@ GENERAL_OFFENSES_VALID_FIELDS: Set[str] = {
 }
 
 
+# Explicit allowlist for projections and filters. Excludes RESTRICTED_LOCATION_FIELDS.
+GENERAL_OFFENSES_OUTPUT_FIELDS: FrozenSet[str] = frozenset({
+    "OBJECTID",
+    "PrimaryKey",
+    "OccurrenceDatetime",
+    "OccurrenceYear",
+    "OccurrenceMonth",
+    "OccurrenceHour",
+    "OccurrenceWeek",
+    "OccurrenceDatePart",
+    "OccurrenceWeekday",
+    "ObfuscatedAddress",
+    "PlaceName",
+    "OffenseCustom",
+    "LocationTranslation",
+    "RucrComp",
+    "CharacterArea",
+    "ReportDistrict",
+    "ReportBeat",
+    "PostalCode",
+    "CensusTractID",
+    "ParkName",
+    "NeighborhoodName",
+})
+
+GENERAL_OFFENSES_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
+    {"OBJECTID", "OccurrenceDatetime", "OccurrenceYear"}
+)
+
+
 class GeneralOffensesQueryArgs(BaseModel):
     """Structured arguments for querying the City of Tempe General Offenses layer."""
 
@@ -154,7 +718,7 @@ class GeneralOffensesQueryArgs(BaseModel):
     result_record_count: int = Field(
         default=5,
         ge=1,
-        le=50,
+        le=MAX_RESULT_RECORD_COUNT,
         description="Number of records to return (capped to prevent context overflow).",
     )
     order_by_fields: str = Field(
@@ -164,15 +728,11 @@ class GeneralOffensesQueryArgs(BaseModel):
 
     @field_validator("order_by_fields", mode="before")
     @classmethod
-    def sanitize_order_by(cls, v: Any) -> str:
-        """Guards against hallucinated sort fields like report_date."""
-        if not v or not isinstance(v, str):
+    def default_missing_order_by(cls, v: Any) -> Any:
+        """Fill in the default sort when none is given; build_query_request validates the fields."""
+        if not v or not isinstance(v, str) or not v.strip():
             return "OBJECTID DESC"
-        v_clean = v.strip()
-        first_token = v_clean.split()[0].upper()
-        if first_token not in {"OBJECTID", "OCCURRENCEDATETIME", "OCCURRENCEYEAR"}:
-            return "OBJECTID DESC"
-        return v_clean
+        return v.strip()
 
 
 class GeneralOffensesTool(BaseMunicipalTool):
@@ -186,6 +746,8 @@ class GeneralOffensesTool(BaseMunicipalTool):
     )
     endpoint = TEMPE_OFFENSES_ENDPOINT
     valid_schema_fields = GENERAL_OFFENSES_VALID_FIELDS
+    output_fields = GENERAL_OFFENSES_OUTPUT_FIELDS
+    sortable_fields = GENERAL_OFFENSES_SORTABLE_FIELDS
     args_schema = GeneralOffensesQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -225,6 +787,7 @@ class GeneralOffensesTool(BaseMunicipalTool):
         "- ONLY use fields listed in the VALID SCHEMA FIELDS above. NEVER use 'Location', 'City', 'Address', or 'Area'.\n"
         "- 'General offenses' refers to the dataset itself; NEVER filter by (OffenseCustom LIKE '%GENERAL%'). Only filter OffenseCustom if a specific crime like 'theft' or 'burglary' is explicitly requested.\n"
         "- order_by_fields: ALWAYS use 'OBJECTID DESC' for latest events. Never use 'report_date'.\n"
+        "- out_fields: omit it to use the default fields. NEVER request Latitude, Longitude, XCoordinate, or YCoordinate.\n"
         "- Output strictly a JSON object with keys: where, out_fields, result_record_count, order_by_fields."
     )
 
@@ -234,7 +797,7 @@ class GeneralOffensesTool(BaseMunicipalTool):
             print("  No matching records returned by the City of Tempe endpoint.")
             return
 
-        print(f"  Successfully retrieved {len(features)} verified record(s):\n")
+        print(f"  Retrieved {len(features)} record(s):\n")
         header = f"  | {'Primary Key':<13} | {'Offense Description':<34} | {'Location Type':<22} | {'Place / Address':<34} | {'Period':<7} |"
         divider = f"  | {'-' * 13} | {'-' * 34} | {'-' * 22} | {'-' * 34} | {'-' * 7} |"
         print(header)
@@ -307,6 +870,16 @@ STREET_CLOSURES_VALID_FIELDS: Set[str] = {
 }
 
 
+# Allowlist for projections and filters. This layer publishes no restricted
+# location fields, so every schema field is allowed; build_query_request
+# re-checks the invariant if the schema ever gains one.
+STREET_CLOSURES_OUTPUT_FIELDS: FrozenSet[str] = frozenset(STREET_CLOSURES_VALID_FIELDS)
+
+STREET_CLOSURES_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
+    {"OBJECTID", "StartDate", "EndDate", "PermitNumber"}
+)
+
+
 class StreetClosuresQueryArgs(BaseModel):
     """Structured arguments for querying City of Tempe Active Street Closures & Barricades."""
 
@@ -321,7 +894,7 @@ class StreetClosuresQueryArgs(BaseModel):
     result_record_count: int = Field(
         default=5,
         ge=1,
-        le=50,
+        le=MAX_RESULT_RECORD_COUNT,
         description="Number of records to return (capped to prevent context overflow).",
     )
     order_by_fields: str = Field(
@@ -331,15 +904,11 @@ class StreetClosuresQueryArgs(BaseModel):
 
     @field_validator("order_by_fields", mode="before")
     @classmethod
-    def sanitize_order_by(cls, v: Any) -> str:
-        """Guards against hallucinated sort fields."""
-        if not v or not isinstance(v, str):
+    def default_missing_order_by(cls, v: Any) -> Any:
+        """Fill in the default sort when none is given; build_query_request validates the fields."""
+        if not v or not isinstance(v, str) or not v.strip():
             return "OBJECTID DESC"
-        v_clean = v.strip()
-        first_token = v_clean.split()[0].upper()
-        if first_token not in {"OBJECTID", "STARTDATE", "ENDDATE", "PERMITNUMBER"}:
-            return "OBJECTID DESC"
-        return v_clean
+        return v.strip()
 
 
 class StreetClosuresTool(BaseMunicipalTool):
@@ -353,6 +922,8 @@ class StreetClosuresTool(BaseMunicipalTool):
     )
     endpoint = TEMPE_STREET_CLOSURES_ENDPOINT
     valid_schema_fields = STREET_CLOSURES_VALID_FIELDS
+    output_fields = STREET_CLOSURES_OUTPUT_FIELDS
+    sortable_fields = STREET_CLOSURES_SORTABLE_FIELDS
     args_schema = StreetClosuresQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -392,6 +963,7 @@ class StreetClosuresTool(BaseMunicipalTool):
         "ANTI-HALLUCINATION RULES:\n"
         "- ONLY use fields listed in the VALID SCHEMA FIELDS above. NEVER use 'StreetName', 'RoadName', 'ClosureType', 'Description', 'City', or 'Location'.\n"
         "- order_by_fields: ALWAYS use 'OBJECTID DESC' or 'StartDate DESC'. Default to 'OBJECTID DESC'.\n"
+        "- out_fields: omit it to use the default fields.\n"
         "- Output strictly a JSON object with keys: where, out_fields, result_record_count, order_by_fields."
     )
 
@@ -401,7 +973,7 @@ class StreetClosuresTool(BaseMunicipalTool):
             print("  No matching records returned by the City of Tempe endpoint.")
             return
 
-        print(f"  Successfully retrieved {len(features)} verified record(s):\n")
+        print(f"  Retrieved {len(features)} record(s):\n")
         header = f"  | {'Permit #':<11} | {'Street Location':<18} | {'Cross Streets / Limits':<28} | {'Restriction':<20} | {'Work Type':<14} | {'Status':<8} |"
         divider = f"  | {'-' * 11} | {'-' * 18} | {'-' * 28} | {'-' * 20} | {'-' * 14} | {'-' * 8} |"
         print(header)
@@ -482,67 +1054,180 @@ def build_default_tool_registry() -> ToolRegistry:
 
 
 # ==============================================================================
-# Agentic ReAct Engine (Multi-Tool Orchestration & Schema Validation)
+# LLM Client
 # ==============================================================================
-class MunicipalAgent:
-    """Orchestrates perception, intent routing, parameter reasoning, execution, and presentation."""
+LLM_TIMEOUT_SECONDS = 60.0
 
-    def __init__(self, registry: Optional[ToolRegistry] = None):
-        self.api_key = os.getenv("OPENAI_API_KEY", "").strip()
-        self.base_url = os.getenv("OPENAI_BASE_URL", "https://openai.rc.asu.edu/v1").strip()
-        self.model = os.getenv("OPENAI_MODEL", "llama4-scout-17b").strip()
-        self.registry = registry if registry is not None else build_default_tool_registry()
 
-        if not self.api_key or self.api_key.startswith("your_"):
-            raise ValueError(
-                "OPENAI_API_KEY is not set. Please add OPENAI_API_KEY to your .env file "
-                "or set it in your environment to run the agent."
-            )
+class LLMUnavailableError(RuntimeError):
+    """The LLM call itself failed (network, authentication, timeout, or provider error)."""
 
-    def _llm_route_intent(self, user_query: str) -> str:
-        """Evaluate user inquiry and dynamically select target tool from the registry."""
+
+class ChatModel(Protocol):
+    name: str
+
+    def complete(self, messages: List[Dict[str, str]], timeout: float) -> str:
+        """Return the content of one JSON-mode chat completion; raise LLMUnavailableError on failure."""
+        ...
+
+
+class OpenAIChatModel:
+    """OpenAI-compatible chat model. SDK retries are off so one budgeted call is one request."""
+
+    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+        self.name = f"{model} (via {base_url})"
+        self._base_url = base_url
+        self._api_key = api_key
+        self._model = model
+
+    def complete(self, messages: List[Dict[str, str]], timeout: float) -> str:
+        from openai import OpenAI, OpenAIError
+
+        client = OpenAI(
+            base_url=self._base_url, api_key=self._api_key, timeout=timeout, max_retries=0
+        )
         try:
-            from openai import OpenAI
-
-            client = OpenAI(base_url=self.base_url, api_key=self.api_key)
-            routing_prompt = (
-                "You are the perception and intent routing engine for TempeSense, "
-                "an autonomous civic AI agent for the City of Tempe.\n"
-                "Your objective is to analyze the user inquiry and select the single most appropriate tool "
-                "from the registered municipal tools.\n\n"
-                "AVAILABLE MUNICIPAL TOOLS:\n"
-                f"{self.registry.get_routing_descriptions()}\n\n"
-                "ROUTING RULES:\n"
-                "1. If the inquiry relates to crime, police reports, theft, burglary, assault, public safety, "
-                "or general offenses, select 'query_tempe_general_offenses'.\n"
-                "2. If the inquiry relates to road closures, street barricades, traffic restrictions, lane closures, "
-                "or construction on streets, select 'query_tempe_street_closures'.\n"
-                "3. You must output strictly a JSON object with keys: 'tool_name' and 'reasoning'.\n"
-                "4. 'tool_name' must exactly match one of the available tool names."
-            )
-
-            messages = [
-                {"role": "system", "content": routing_prompt},
-                {"role": "user", "content": user_query},
-            ]
-
             response = client.chat.completions.create(
-                model=self.model,
+                model=self._model,
                 messages=messages,
                 response_format={"type": "json_object"},
                 temperature=0.0,
             )
-            content = (response.choices[0].message.content or "").strip()
-            json_match = re.search(r"\{.*\}", content, re.DOTALL)
-            raw_json = json.loads(json_match.group(0)) if json_match else json.loads(content)
-            selected = raw_json.get("tool_name", "").strip()
+        except OpenAIError as exc:
+            raise LLMUnavailableError(f"LLM call failed: {exc}") from exc
+        if not response.choices:
+            raise LLMUnavailableError("LLM returned no choices")
+        return response.choices[0].message.content or ""
 
-            if self.registry.get(selected):
-                return selected
 
+def parse_json_object(content: str) -> Dict[str, Any]:
+    """Parse the first JSON object in an LLM reply; malformed output is a contract violation."""
+    content = content.strip()
+    json_match = re.search(r"\{.*\}", content, re.DOTALL)
+    try:
+        parsed = json.loads(json_match.group(0) if json_match else content)
+    except json.JSONDecodeError:
+        raise QueryContractError(["LLM output was not valid JSON"]) from None
+    if not isinstance(parsed, dict):
+        raise QueryContractError(["LLM output was not a JSON object"])
+    return parsed
+
+
+# ==============================================================================
+# Agentic ReAct Engine (Multi-Tool Orchestration & Schema Validation)
+# ==============================================================================
+class RunOutcome:
+    """The outcome values reported in run() results."""
+
+    SUCCESS = "success"
+    NO_RESULTS = "no_results"
+    QUERY_REJECTED = "query_rejected"
+    QUERY_FAILED = "query_failed"
+    UPSTREAM_ERROR = "upstream_error"
+    LLM_UNAVAILABLE = "llm_unavailable"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+
+
+_FAILURE_OUTCOMES: Tuple[Tuple[Type[Exception], str], ...] = (
+    (QueryContractError, RunOutcome.QUERY_REJECTED),
+    (ArcGISQueryError, RunOutcome.QUERY_FAILED),
+    (UpstreamError, RunOutcome.UPSTREAM_ERROR),
+    (LLMUnavailableError, RunOutcome.LLM_UNAVAILABLE),
+    (BudgetExhausted, RunOutcome.BUDGET_EXHAUSTED),
+)
+_EXPECTED_FAILURES = tuple(error_type for error_type, _ in _FAILURE_OUTCOMES)
+
+
+class _Retrieval(NamedTuple):
+    response: ArcGISResponse
+    outcome: str
+    detail: str
+    # The original request when the records come from a broader relaxed query instead.
+    broadened_from: Optional[ArcGISQueryRequest] = None
+
+
+def _describe_broadening(original: ArcGISQueryRequest, broader: ArcGISQueryRequest) -> List[str]:
+    """List each query argument the relaxation changed, as "name: old -> new"."""
+    before, after = original.as_arguments(), broader.as_arguments()
+    return [f"{name}: {before[name]} -> {after[name]}" for name in before if before[name] != after[name]]
+
+
+def _outcome_for_failure(failure: Exception) -> str:
+    for error_type, outcome in _FAILURE_OUTCOMES:
+        if isinstance(failure, error_type):
+            return outcome
+    raise TypeError(f"no outcome defined for {type(failure).__name__}")
+
+
+class MunicipalAgent:
+    """
+    Orchestrates perception, intent routing, parameter reasoning, execution, and presentation.
+
+    llm, transport and budget_factory default to the live OpenAI-compatible model,
+    HTTP transport and RunBudget; tests and the offline demo inject fakes.
+    """
+
+    def __init__(
+        self,
+        registry: Optional[ToolRegistry] = None,
+        llm: Optional[ChatModel] = None,
+        transport: Optional[ArcGISTransport] = None,
+        budget_factory: Optional[Callable[[], RunBudget]] = None,
+    ):
+        self.registry = registry if registry is not None else build_default_tool_registry()
+        self.transport = transport if transport is not None else RequestsTransport()
+        self.budget_factory = budget_factory if budget_factory is not None else RunBudget
+        self.llm = llm if llm is not None else self._llm_from_environment()
+
+    @staticmethod
+    def _llm_from_environment() -> OpenAIChatModel:
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if not api_key or api_key.startswith("your_"):
+            raise ValueError(
+                "OPENAI_API_KEY is not set. Please add OPENAI_API_KEY to your .env file "
+                "or set it in your environment to run the agent."
+            )
+        return OpenAIChatModel(
+            base_url=os.getenv("OPENAI_BASE_URL", "https://openai.rc.asu.edu/v1").strip(),
+            api_key=api_key,
+            model=os.getenv("OPENAI_MODEL", "llama4-scout-17b").strip(),
+        )
+
+    def _complete_json(self, messages: List[Dict[str, str]], budget: RunBudget) -> Dict[str, Any]:
+        timeout = budget.start_llm_call(LLM_TIMEOUT_SECONDS)
+        return parse_json_object(self.llm.complete(messages, timeout))
+
+    def _llm_route_intent(self, user_query: str, budget: RunBudget) -> str:
+        """Evaluate user inquiry and dynamically select target tool from the registry."""
+        routing_prompt = (
+            "You are the perception and intent routing engine for TempeSense, "
+            "an autonomous civic AI agent for the City of Tempe.\n"
+            "Your objective is to analyze the user inquiry and select the single most appropriate tool "
+            "from the registered municipal tools.\n\n"
+            "AVAILABLE MUNICIPAL TOOLS:\n"
+            f"{self.registry.get_routing_descriptions()}\n\n"
+            "ROUTING RULES:\n"
+            "1. If the inquiry relates to crime, police reports, theft, burglary, assault, public safety, "
+            "or general offenses, select 'query_tempe_general_offenses'.\n"
+            "2. If the inquiry relates to road closures, street barricades, traffic restrictions, lane closures, "
+            "or construction on streets, select 'query_tempe_street_closures'.\n"
+            "3. You must output strictly a JSON object with keys: 'tool_name' and 'reasoning'.\n"
+            "4. 'tool_name' must exactly match one of the available tool names."
+        )
+        messages = [
+            {"role": "system", "content": routing_prompt},
+            {"role": "user", "content": user_query},
+        ]
+        try:
+            selected = str(self._complete_json(messages, budget).get("tool_name", "")).strip()
+        except (BudgetExhausted, LLMUnavailableError, QueryContractError) as exc:
+            print(f"  LLM routing unavailable ({exc}); using heuristic routing.")
             return self._heuristic_route(user_query)
-        except Exception:
-            return self._heuristic_route(user_query)
+
+        if self.registry.get(selected):
+            return selected
+        print(f"  LLM selected unknown tool {selected!r}; using heuristic routing.")
+        return self._heuristic_route(user_query)
 
     def _heuristic_route(self, user_query: str) -> str:
         """Rule-based heuristic fallback for offline testing or transient LLM connectivity issues."""
@@ -561,152 +1246,220 @@ class MunicipalAgent:
     def _llm_extract_parameters(
         self,
         query: str,
-        tool: Optional[BaseMunicipalTool] = None,
+        tool: BaseMunicipalTool,
+        budget: RunBudget,
         error_feedback: Optional[str] = None,
     ) -> BaseModel:
-        """Use the configured LLM to autonomously reason over candidate fields and format query parameters."""
-        active_tool = tool if tool is not None else self.registry.get_default_tool()
-        try:
-            from openai import OpenAI
-
-            client = OpenAI(base_url=self.base_url, api_key=self.api_key)
-            messages = [
-                {"role": "system", "content": active_tool.system_prompt},
-                {"role": "user", "content": query},
-            ]
-            if error_feedback:
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Diagnostic feedback: {error_feedback}\n"
-                            "Please re-evaluate candidate possibilities and output corrected parameters strictly within the schema."
-                        ),
-                    }
-                )
-
-            response = client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                response_format={"type": "json_object"},
-                temperature=0.0,
+        """
+        Ask the LLM for tool arguments. Raises QueryContractError when the reply is
+        not a JSON object of valid arguments; the caller decides whether to correct.
+        """
+        messages = [
+            {"role": "system", "content": tool.system_prompt},
+            {"role": "user", "content": query},
+        ]
+        if error_feedback:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"Diagnostic feedback: {error_feedback}\n"
+                        "Please re-evaluate candidate possibilities and output corrected parameters strictly within the schema."
+                    ),
+                }
             )
-            content = (response.choices[0].message.content or "").strip()
-            json_match = re.search(r"\{.*\}", content, re.DOTALL)
-            raw_json = json.loads(json_match.group(0)) if json_match else json.loads(content)
-            return active_tool.args_schema(**raw_json)
-        except Exception as e:
-            print(f"  [ERROR] LLM parameter extraction failed: {e}")
-            raise
+
+        raw_arguments = self._complete_json(messages, budget)
+        try:
+            return tool.args_schema(**raw_arguments)
+        except ValidationError as exc:
+            raise QueryContractError(
+                [f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()]
+            ) from None
 
     def run(
         self, user_query: str, explicit_tool_name: Optional[str] = None
     ) -> Dict[str, Any]:
+        budget = self.budget_factory()
+        client = ArcGISClient(self.transport, budget)
+
         print("=" * 80)
         print("  TEMPESENSE: AUTONOMOUS AGENT RUN")
         print("=" * 80)
         print(f"[INPUT QUERY]: \"{user_query}\"\n")
 
-        # Step 1: Perception & Dynamic Intent Routing
-        print("[STEP 1: PERCEPTION & INTENT MAPPING]")
-        if explicit_tool_name and self.registry.get(explicit_tool_name):
-            tool_name = explicit_tool_name
-            tool = self.registry.get(tool_name)
-            print(f"  Explicit Tool:    {tool_name}")
-        else:
-            tool_name = self._llm_route_intent(user_query)
-            tool = self.registry.get(tool_name) or self.registry.get_default_tool()
-            tool_name = tool.name
-            print(f"  Selected Tool:    {tool_name}")
-
+        tool = self._select_tool(user_query, explicit_tool_name, budget)
         print(f"  Target Service:   {tool.display_name}")
-        print(f"  AI Model:         {self.model} (via {self.base_url})")
+        print(f"  AI Model:         {self.llm.name}")
 
-        # Step 2: Multi-Possibility Parameter Extraction & Schema Validation
-        print("\n[STEP 2: MULTI-POSSIBILITY REASONING & SCHEMA VALIDATION]")
-        tool_args = self._llm_extract_parameters(user_query, tool=tool)
-
-        # Anti-Hallucination Guardrail Check
-        invalid_fields = tool.validate_where_clause(tool_args.where)
-        if invalid_fields:
-            print(f"  [GUARDRAIL TRIGGERED] Detected unverified fields: {invalid_fields}")
-            print("  Correcting query against verified schema...")
-            tool_args = self._llm_extract_parameters(
-                user_query,
-                tool=tool,
-                error_feedback=(
-                    f"Fields {invalid_fields} DO NOT exist in the {tool.name} schema. "
-                    f"You must strictly use verified fields from: {sorted(list(tool.valid_schema_fields))}"
-                ),
-            )
-
-        print("  Pydantic Validated Tool Arguments:")
-        print(f"    - where:               {tool_args.where}")
-        print(f"    - out_fields:          {tool_args.out_fields}")
-        print(f"    - result_record_count: {tool_args.result_record_count}")
-        print(f"    - order_by_fields:     {tool_args.order_by_fields}")
-
-        # Step 3: Tool Execution with Autonomous Exploration & Self-Correction
-        print("\n[STEP 3: TOOL EXECUTION & POSSIBILITIES EXPLORATION]")
-        print(f"  Endpoint: {tool.endpoint}")
-
+        response: Optional[ArcGISResponse] = None
+        broadened_from: Optional[ArcGISQueryRequest] = None
         try:
-            raw_payload = tool.execute(tool_args)
-        except Exception as primary_exc:
-            print(f"  [ERROR] Query failed ({primary_exc})")
-            print("  [STEP 3b: AGENTIC SELF-CORRECTION LOOP]")
-            tool_args = self._llm_extract_parameters(user_query, tool=tool, error_feedback=str(primary_exc))
-            print(f"  Corrected WHERE clause: {tool_args.where}")
-            raw_payload = tool.execute(tool_args)
+            response, outcome, detail, broadened_from = self._retrieve(user_query, tool, client, budget)
+        except _EXPECTED_FAILURES as failure:
+            outcome, detail = _outcome_for_failure(failure), str(failure)
+        features = response.features if response is not None else []
 
-        features = raw_payload.get("features", [])
-
-        # If zero records returned, explore alternative query possibilities
-        if len(features) == 0:
-            print("  [STEP 3b: 0 RECORDS RETURNED — EXPLORING ALTERNATIVE POSSIBILITIES]")
-            print(f"  Analyzing alternative candidate fields for {tool.name}...")
-            alt_args = self._llm_extract_parameters(
-                user_query,
-                tool=tool,
-                error_feedback=(
-                    f"The previous WHERE clause '{tool_args.where}' returned 0 records. "
-                    f"{tool.zero_records_hint}"
-                ),
-            )
-            print(f"  Alternative Candidate WHERE: {alt_args.where}")
-            alt_payload = tool.execute(alt_args)
-            alt_features = alt_payload.get("features", [])
-            if len(alt_features) > 0:
-                features = alt_features
-                tool_args = alt_args
-                print(f"  [SUCCESS] Exploration recovered {len(features)} verified feature record(s)!")
-            else:
-                print("  [NOTICE] Exhausted candidate possibilities; no matching municipal records found.")
-
-        print(f"  HTTP Status: 200 OK")
-        print(f"  Records Ingested: {len(features)} feature records")
-
-        # Step 4: Structured Presentation
-        print("\n[STEP 4: RETRIEVED MUNICIPAL RECORDS]")
-        tool.display_records(features)
-
-        # Step 5: Grounding & Schema Audit
-        print("\n[GROUNDING & SCHEMA AUDIT]")
-        print(f"  [AUDIT] Schema Check: All query parameters validated against verified ArcGIS fields for {tool.name}.")
-        print(f"  [AUDIT] Provenance: Records retrieved live from {tool.endpoint}.")
-        print("  [AUDIT] Factuality: Direct server records; zero synthetic or imputed entries.")
-
-        print("\n" + "=" * 80)
-        print("  AGENT EXECUTION COMPLETE")
-        print("=" * 80 + "\n")
+        if broadened_from is not None:
+            print("\n[STEP 4: BROADER RESULTS — THE ORIGINAL QUERY RETURNED NO RECORDS]")
+            print(f"  These records match the broader filter: {response.request.where}")
+            print(f"  They do not match the original filter:  {broadened_from.where}\n")
+            tool.display_records(features)
+        elif response is not None:
+            print("\n[STEP 4: RETRIEVED MUNICIPAL RECORDS]")
+            tool.display_records(features)
+        self._print_outcome(tool, response, outcome, detail, budget)
 
         return {
             "query": user_query,
             "tool": tool.name,
-            "arguments": tool_args.model_dump(),
+            "arguments": response.request.as_arguments() if response is not None else None,
             "record_count": len(features),
-            "records": [f.get("attributes", {}) for f in features],
+            "records": [feature["attributes"] for feature in features],
+            "outcome": outcome,
+            "detail": detail,
+            "llm_calls": budget.llm_calls,
+            "arcgis_requests": budget.arcgis_requests,
+            "broadened_from": broadened_from.as_arguments() if broadened_from is not None else None,
         }
+
+    def _select_tool(
+        self, user_query: str, explicit_tool_name: Optional[str], budget: RunBudget
+    ) -> BaseMunicipalTool:
+        print("[STEP 1: PERCEPTION & INTENT MAPPING]")
+        if explicit_tool_name and self.registry.get(explicit_tool_name):
+            print(f"  Explicit Tool:    {explicit_tool_name}")
+            return self.registry.get(explicit_tool_name)
+        if explicit_tool_name:
+            print(f"  Unknown tool {explicit_tool_name!r}; routing by intent instead.")
+        tool = self.registry.get(self._llm_route_intent(user_query, budget)) or self.registry.get_default_tool()
+        print(f"  Selected Tool:    {tool.name}")
+        return tool
+
+    def _retrieve(
+        self, user_query: str, tool: BaseMunicipalTool, client: ArcGISClient, budget: RunBudget
+    ) -> _Retrieval:
+        """Return the run's records and outcome, or raise one of the expected failures."""
+        print("\n[STEP 2: MULTI-POSSIBILITY REASONING & SCHEMA VALIDATION]")
+        try:
+            response = self._dispatch_with_guardrail(user_query, tool, client, budget)
+        except ArcGISQueryError as server_rejection:
+            response = self._dispatch_repair(user_query, tool, client, budget, server_rejection)
+
+        if response.features:
+            return _Retrieval(response, RunOutcome.SUCCESS, f"Retrieved {len(response.features)} record(s).")
+        return self._relax_zero_results(user_query, tool, client, budget, response)
+
+    def _dispatch_with_guardrail(
+        self, user_query: str, tool: BaseMunicipalTool, client: ArcGISClient, budget: RunBudget
+    ) -> ArcGISResponse:
+        """Initial extraction plus at most one guardrail correction, which must also pass."""
+        try:
+            args = self._llm_extract_parameters(user_query, tool, budget)
+            return self._dispatch(tool, args, client)
+        except QueryContractError as rejection:
+            print(f"  [GUARDRAIL REJECTED] {rejection}")
+            print("  Requesting a corrected query against the verified schema...")
+            corrected = self._llm_extract_parameters(
+                user_query, tool, budget, error_feedback=self._guardrail_feedback(tool, rejection)
+            )
+            return self._dispatch(tool, corrected, client)
+
+    def _dispatch_repair(
+        self,
+        user_query: str,
+        tool: BaseMunicipalTool,
+        client: ArcGISClient,
+        budget: RunBudget,
+        server_rejection: ArcGISQueryError,
+    ) -> ArcGISResponse:
+        """One repair attempt after ArcGIS rejected the query; the repair must pass the guardrail."""
+        print(f"  [QUERY ERROR] {server_rejection}")
+        print("  [STEP 3b: AGENTIC SELF-CORRECTION LOOP]")
+        repaired = self._llm_extract_parameters(
+            user_query, tool, budget, error_feedback=str(server_rejection)
+        )
+        return self._dispatch(tool, repaired, client)
+
+    def _relax_zero_results(
+        self,
+        user_query: str,
+        tool: BaseMunicipalTool,
+        client: ArcGISClient,
+        budget: RunBudget,
+        original: ArcGISResponse,
+    ) -> _Retrieval:
+        print("  [STEP 3c: 0 RECORDS RETURNED — EXPLORING ALTERNATIVE POSSIBILITIES]")
+        feedback = (
+            f"The previous WHERE clause '{original.request.where}' returned 0 records. "
+            f"{tool.zero_records_hint}"
+        )
+        try:
+            relaxed_args = self._llm_extract_parameters(user_query, tool, budget, error_feedback=feedback)
+            relaxed = self._dispatch(tool, relaxed_args, client)
+        except (QueryContractError, ArcGISQueryError, LLMUnavailableError, BudgetExhausted) as reason:
+            # The original query was valid and matched nothing, so that empty result
+            # stands. Upstream failures are not caught here: they end the run.
+            print(f"  [NOTICE] Relaxation not completed ({reason}); keeping the original empty result.")
+            return _Retrieval(
+                original, RunOutcome.NO_RESULTS, f"No matching records; relaxation not completed: {reason}"
+            )
+
+        if relaxed.features:
+            changes = _describe_broadening(original.request, relaxed.request) or ["no query argument changed"]
+            print("  [NOTICE] The original query returned no records; showing results from a broader query.")
+            for change in changes:
+                print(f"    Changed {change}")
+            detail = (
+                f"The original query returned no records. Showing {len(relaxed.features)} broader result(s); "
+                f"changed {'; '.join(changes)}."
+            )
+            return _Retrieval(relaxed, RunOutcome.SUCCESS, detail, broadened_from=original.request)
+        print("  [NOTICE] Relaxed query also returned 0 records.")
+        return _Retrieval(original, RunOutcome.NO_RESULTS, "No matching records for the original or relaxed query.")
+
+    def _dispatch(self, tool: BaseMunicipalTool, args: BaseModel, client: ArcGISClient) -> ArcGISResponse:
+        response = client.fetch(tool, args)
+        request = response.request
+        print("\n[STEP 3: VALIDATED TOOL EXECUTION]")
+        print(f"  Endpoint:            {request.endpoint}")
+        print(f"  where:               {request.where}")
+        print(f"  out_fields:          {','.join(request.out_fields)}")
+        print(f"  result_record_count: {request.result_record_count}")
+        print(f"  order_by_fields:     {', '.join(request.order_by_fields)}")
+        print(f"  HTTP Status:         {response.status_code}")
+        print(f"  Records Returned:    {len(response.features)}")
+        return response
+
+    @staticmethod
+    def _guardrail_feedback(tool: BaseMunicipalTool, rejection: QueryContractError) -> str:
+        return (
+            f"The query was rejected before dispatch: {rejection}. "
+            f"Use only these fields in where and out_fields: {sorted(tool.output_fields)}. "
+            f"Sort only by: {sorted(tool.sortable_fields)}."
+        )
+
+    @staticmethod
+    def _print_outcome(
+        tool: BaseMunicipalTool,
+        response: Optional[ArcGISResponse],
+        outcome: str,
+        detail: str,
+        budget: RunBudget,
+    ) -> None:
+        print("\n[RUN OUTCOME]")
+        print(f"  Outcome:          {outcome}")
+        print(f"  Detail:           {detail}")
+        print(f"  LLM calls:        {budget.llm_calls} of {budget.max_llm_calls}")
+        print(f"  ArcGIS requests:  {budget.arcgis_requests} of {budget.max_arcgis_requests}")
+        if response is not None:
+            print(
+                f"  Provenance:       {len(response.features)} record(s) from {tool.endpoint} "
+                f"(HTTP {response.status_code}), limited to the requested fields."
+            )
+        print("\n" + "=" * 80)
+        print(f"  AGENT RUN FINISHED: {outcome}")
+        print("=" * 80 + "\n")
 
 
 # ==============================================================================
@@ -715,7 +1468,7 @@ class MunicipalAgent:
 TempeSenseAgent = MunicipalAgent
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run the TempeSense Autonomous Civic Agent."
     )
@@ -733,9 +1486,14 @@ def main():
     )
     args = parser.parse_args()
 
-    agent = TempeSenseAgent()
-    agent.run(args.query, explicit_tool_name=args.tool)
+    try:
+        agent = TempeSenseAgent()
+    except ValueError as exc:
+        print(f"[CONFIGURATION ERROR] {exc}", file=sys.stderr)
+        return 2
+    result = agent.run(args.query, explicit_tool_name=args.tool)
+    return 0 if result["outcome"] in (RunOutcome.SUCCESS, RunOutcome.NO_RESULTS) else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

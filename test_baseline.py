@@ -3,10 +3,16 @@ Unit and integration tests for TempeSense multi-tool orchestration.
 Verifies schema validation, anti-hallucination guardrails, tool registry,
 intent routing, and query execution for all registered municipal services.
 Runs both via `pytest test_baseline.py` and `python3 test_baseline.py`.
+
+Tests marked @live call the real City of Tempe ArcGIS services (and, for the
+agent runs, the configured LLM gateway). They are skipped unless
+TEMPESENSE_LIVE_TESTS=1 is set.
 """
 
 import os
 from unittest.mock import patch
+
+import pytest
 from pydantic import ValidationError
 from run_municipal_agent import (
     BaseMunicipalTool,
@@ -18,6 +24,11 @@ from run_municipal_agent import (
     TempeSenseAgent,
     ToolRegistry,
     build_default_tool_registry,
+)
+
+LIVE_TESTS_ENABLED = os.getenv("TEMPESENSE_LIVE_TESTS") == "1"
+live = pytest.mark.skipif(
+    not LIVE_TESTS_ENABLED, reason="live network test; set TEMPESENSE_LIVE_TESTS=1 to run"
 )
 
 
@@ -57,10 +68,10 @@ def test_schema_anti_hallucination_validator():
 
     # Hallucinated fields (e.g. City, Location, Area)
     invalid_where = "City = 'Tempe' AND Location = 'Downtown' AND CharacterArea LIKE '%DT%'"
-    invalid_fields = tool.validate_where_clause(invalid_where)
-    assert "City" in invalid_fields
-    assert "Location" in invalid_fields
-    assert "CharacterArea" not in invalid_fields
+    problems = " ".join(tool.validate_where_clause(invalid_where))
+    assert "'City'" in problems
+    assert "'Location'" in problems
+    assert "CharacterArea" not in problems
 
 
 def test_street_closures_schema_valid_parameters():
@@ -96,10 +107,10 @@ def test_street_closures_schema_anti_hallucination_validator():
 
     # Hallucinated fields (e.g. StreetName, RoadName, ClosureType)
     invalid_where = "StreetName = 'Mill Ave' AND ClosureType = 'Full' AND WorkType = 'Sewer'"
-    invalid_fields = tool.validate_where_clause(invalid_where)
-    assert "StreetName" in invalid_fields
-    assert "ClosureType" in invalid_fields
-    assert "WorkType" not in invalid_fields
+    problems = " ".join(tool.validate_where_clause(invalid_where))
+    assert "'StreetName'" in problems
+    assert "'ClosureType'" in problems
+    assert "WorkType" not in problems
 
 
 def test_tool_registry_management():
@@ -167,6 +178,7 @@ def test_missing_api_key_raises_error():
             os.environ["OPENAI_API_KEY"] = old_val
 
 
+@live
 def test_execute_tempe_offenses_query_live():
     """Verify live HTTP GET tool execution against City of Tempe General Offenses FeatureServer."""
     args = GeneralOffensesQueryArgs(
@@ -182,6 +194,7 @@ def test_execute_tempe_offenses_query_live():
     assert "PrimaryKey" in data["features"][0]["attributes"]
 
 
+@live
 def test_execute_tempe_street_closures_query_live():
     """Verify live HTTP GET tool execution against City of Tempe Street Closures FeatureServer."""
     args = StreetClosuresQueryArgs(
@@ -197,8 +210,9 @@ def test_execute_tempe_street_closures_query_live():
     assert "PermitNumber" in data["features"][0]["attributes"]
 
 
+@live
 def test_agent_mocked_end_to_end():
-    """Verify the entire ReAct loop runs deterministically for General Offenses."""
+    """Verify the ReAct loop against live ArcGIS with mocked parameter extraction (General Offenses)."""
     old_val = os.environ.get("OPENAI_API_KEY")
     os.environ["OPENAI_API_KEY"] = "test-key-mocked"
     try:
@@ -223,8 +237,9 @@ def test_agent_mocked_end_to_end():
             del os.environ["OPENAI_API_KEY"]
 
 
+@live
 def test_agent_mocked_street_closures_end_to_end():
-    """Verify the entire ReAct loop runs deterministically for Street Closures."""
+    """Verify the ReAct loop against live ArcGIS with mocked parameter extraction (Street Closures)."""
     old_val = os.environ.get("OPENAI_API_KEY")
     os.environ["OPENAI_API_KEY"] = "test-key-mocked"
     try:
@@ -250,7 +265,7 @@ def test_agent_mocked_street_closures_end_to_end():
 
 
 if __name__ == "__main__":
-    tests = [
+    offline_tests = [
         test_schema_valid_parameters,
         test_schema_rejects_out_of_bounds_count,
         test_schema_anti_hallucination_validator,
@@ -260,13 +275,18 @@ if __name__ == "__main__":
         test_tool_registry_management,
         test_intent_routing_heuristics,
         test_missing_api_key_raises_error,
+    ]
+    live_tests = [
         test_execute_tempe_offenses_query_live,
         test_execute_tempe_street_closures_query_live,
         test_agent_mocked_end_to_end,
         test_agent_mocked_street_closures_end_to_end,
     ]
+    tests = offline_tests + (live_tests if LIVE_TESTS_ENABLED else [])
     print(f"Running {len(tests)} test suite checks...")
     for t in tests:
         t()
         print(f"  ✓ {t.__name__} passed")
     print(f"\nAll {len(tests)} tests passed successfully.")
+    if not LIVE_TESTS_ENABLED:
+        print(f"Skipped {len(live_tests)} live tests; set TEMPESENSE_LIVE_TESTS=1 to run them.")
