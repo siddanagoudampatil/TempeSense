@@ -1,0 +1,99 @@
+{
+  "description": "Street Closures: confirmed coverage includes the weekend, and neither the original nor the relaxed query finds a closure; both keep the weekend date predicate.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "time_extent_confirms_coverage": true,
+  "tool": null,
+  "query": "Is University Drive closed for construction this weekend?",
+  "llm_replies": [
+    {
+      "tool_name": "query_tempe_street_closures",
+      "reasoning": "Road closure question."
+    },
+    {
+      "where": "StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%'"
+    },
+    {
+      "where": "StreetLocation LIKE '%UNIVERSITY%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "name": "synthetic layer",
+          "editingInfo": {
+            "lastEditDate": 1797348600000,
+            "dataLastEditDate": 1797348600000
+          },
+          "timeInfo": {
+            "startTimeField": "StartDate",
+            "timeExtent": [
+              1735714800000,
+              1801378800000
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "(StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": []
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "(StreetLocation LIKE '%UNIVERSITY%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "no_results",
+    "coverage_status": "confirmed",
+    "llm_calls": 3,
+    "arcgis_requests": 3,
+    "record_count": 0,
+    "detail_contains": [
+      "No matching records were found for this weekend (2026-12-19 to 2026-12-20) by the original or relaxed query.",
+      "The source confirms coverage from 2025-01-01 through 2027-01-31, which includes this weekend (2026-12-19 to 2026-12-20)."
+    ],
+    "output_contains": [
+      "Outcome:          no_results",
+      "Coverage:         confirmed"
+    ]
+  }
+}

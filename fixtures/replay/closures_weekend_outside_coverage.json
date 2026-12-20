@@ -1,0 +1,59 @@
+{
+  "description": "Street Closures: the publisher establishes the layer's time extent as coverage, and it ends 2026-12-12, before the requested weekend, so the agent stops before querying records. The recent edit time is reported but not treated as coverage.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "time_extent_confirms_coverage": true,
+  "tool": null,
+  "query": "Is University Drive closed for construction this weekend?",
+  "llm_replies": [
+    {
+      "tool_name": "query_tempe_street_closures",
+      "reasoning": "Road closure question."
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "name": "synthetic layer",
+          "editingInfo": {
+            "lastEditDate": 1797348600000,
+            "dataLastEditDate": 1797348600000
+          },
+          "timeInfo": {
+            "startTimeField": "StartDate",
+            "timeExtent": [
+              1735714800000,
+              1797058800000
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "outside_coverage",
+    "tool": "query_tempe_street_closures",
+    "coverage_status": "outside",
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "record_count": 0,
+    "records": [],
+    "detail_contains": [
+      "The source confirms coverage from 2025-01-01 through 2026-12-12, so it cannot answer for this weekend (2026-12-19 to 2026-12-20).",
+      "an edit time does not establish coverage"
+    ],
+    "output_contains": [
+      "Requested dates:  this weekend (2026-12-19 to 2026-12-20), Phoenix time, inclusive",
+      "Last edited:       2026-12-15 08:30 Phoenix time (not coverage)",
+      "AGENT RUN FINISHED: outside_coverage",
+      "Confirmed:         yes, the publisher establishes this span as coverage"
+    ]
+  }
+}

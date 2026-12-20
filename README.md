@@ -13,7 +13,8 @@ Modern municipal open-data portals are partitioned across disparate services wit
 - **Dynamic Intent Routing**: Autonomously classifies user inquiries and selects the matching municipal dataset from an extensible Tool Registry.
 - **Query Contract Guardrails**: Every ArcGIS query — the initial extraction, the guardrail correction, the repair after a query error, and the zero-result relaxation — passes one validation boundary before dispatch. It checks the filter against a supported grammar, every output and sort field against per-tool allowlists, and the record count. `Latitude`, `Longitude`, `XCoordinate`, and `YCoordinate` are never requested or returned.
 - **Bounded Error Recovery**: At most one guardrail correction, one repair after a query error, and one zero-result relaxation, all within a shared per-run budget of LLM calls, ArcGIS requests, and a deadline for starting requests (see [Run Budget](#run-budget)). Upstream failures (5xx and other non-400 HTTP errors, network errors, malformed responses) end the run without an LLM repair.
-- **Reported Outcomes**: Every run reports what happened (`success`, `no_results`, `query_rejected`, `query_failed`, `upstream_error`, `llm_unavailable`, or `budget_exhausted`) together with its LLM and ArcGIS call counts.
+- **Reported Outcomes**: Every run reports what happened (`success`, `no_results`, `query_rejected`, `query_failed`, `upstream_error`, `llm_unavailable`, `budget_exhausted`, `unsupported_date`, or `outside_coverage`) together with its LLM and ArcGIS call counts.
+- **Dates and Source Coverage**: "today", "this weekend", and explicit date ranges become validated date predicates in Phoenix time, and dated answers say whether coverage for the requested days is confirmed (see [Dates and Coverage](#dates-and-coverage)).
 - **Zero-Authentication Public REST Connectivity**: Fetches authentic feature attributes directly from official City of Tempe ArcGIS FeatureServers.
 
 ---
@@ -128,20 +129,64 @@ python3 run_municipal_agent.py --query "Is University Dr closed for construction
 python3 run_municipal_agent.py --query "Show active work on Mill Ave" --tool query_tempe_street_closures
 ```
 
-Each run ends with a `[RUN OUTCOME]` section. When the original query returns no records and the relaxed query finds some, the output says so, lists each changed argument (for example `where: old -> new`), and labels the records as broader results. The CLI exits with `0` for `success` or `no_results`, `1` for any other outcome, and `2` when the LLM is not configured.
+Each run ends with a `[RUN OUTCOME]` section. When the original query returns no records and the relaxed query finds some, the output says so, lists each changed argument (for example `where: old -> new`), and labels the records as broader results. The CLI exits with `0` for `success` or `no_results`, `1` for any other outcome (including `outside_coverage` and `unsupported_date`), and `2` when the LLM is not configured.
 
 ### Query Contract
 
 `build_query_request` in `run_municipal_agent.py` is the only way a query reaches ArcGIS. A query that breaks the contract is never sent.
 
-- **Filter (`where`)**: `1=1`, or predicates on allowed fields combined with `AND`, `OR`, `NOT`, and parentheses. Supported predicates are `=`, `<>` (`!=` is rewritten), `<`, `<=`, `>`, `>=`, `[NOT] LIKE 'pattern'`, `[NOT] IN (...)`, `[NOT] BETWEEN x AND y`, and `IS [NOT] NULL`. Literals are single-quoted strings (`''` escapes a quote) or numbers. Functions, subqueries, comments, semicolons, double quotes, arithmetic, and field-to-field comparisons are rejected. The validated clause is re-rendered with canonical field names before it is sent.
+- **Filter (`where`)**: `1=1`, or predicates on allowed fields combined with `AND`, `OR`, `NOT`, and parentheses. Supported predicates are `=`, `<>` (`!=` is rewritten), `<`, `<=`, `>`, `>=`, `[NOT] LIKE 'pattern'`, `[NOT] IN (...)`, `[NOT] BETWEEN x AND y`, and `IS [NOT] NULL`. Literals are single-quoted strings (`''` escapes a quote), numbers, or `TIMESTAMP 'YYYY-MM-DD HH:MM:SS'` (UTC, like the layers' date fields). Functions, subqueries, comments, semicolons, double quotes, arithmetic, and field-to-field comparisons are rejected. The validated clause is re-rendered with canonical field names before it is sent.
 - **Output fields (`out_fields`)**: Every field must be in the tool's `output_fields` allowlist. `*` expands to that allowlist, so it never requests the restricted location fields, and response attributes outside the requested fields are dropped.
 - **Sort (`order_by_fields`)**: Up to three `Field [ASC|DESC]` items, each in the tool's `sortable_fields`. An omitted or empty sort still defaults to `OBJECTID DESC`. A sort on any other field is no longer silently replaced with `OBJECTID DESC`: it is rejected like any other contract violation and enters the correction path. In the initial extraction the LLM gets one guardrail correction before anything is sent. In a repair the run ends as `query_rejected`, and in a relaxation the original empty result is kept.
 - **Record count**: 1–50.
+- **Dates**: when the question names dates, the tool's date predicate is ANDed onto the filter and the combined clause is validated again. The LLM's filter may not reference the tool's date fields in that case, so no attempt (correction, repair, or relaxation) can drop or change the requested dates.
+
+### Dates and Coverage
+
+Supported date inputs, all in Phoenix local time (`America/Phoenix`, UTC−7 all year) and inclusive of both ends:
+
+| You ask | Requested days |
+| :--- | :--- |
+| `today` | The current Phoenix date |
+| `this weekend` | Saturday and Sunday of the current week: the coming weekend Monday–Friday, the current one on Saturday or Sunday |
+| `on 2026-12-05`, `12/5/2026` | That single day |
+| `from 2026-12-01 to 2026-12-07`, `between 12/1/2026 and 12/7/2026`, `2026-12-01 through 2026-12-07` | Every day from the first through the last |
+
+Other date expressions end the run as `unsupported_date` before any LLM extraction or ArcGIS request, rather than being silently ignored. The message gives a supported form to use instead:
+
+| You ask | Message |
+| :--- | :--- |
+| `December 5`, `Dec 5th`, `5th of December`, `December 5, 2027` | `'December 5' is not a supported date format; write it as 2026-12-05` |
+| `in 2026`, `during 2025`, `March 2026`, `in December` | `'in 2026' is not supported; ask for a range such as from 2026-01-01 to 2026-12-31` |
+| `yesterday`, `tomorrow`, `next weekend`, `last week`, `this month`, `on Saturday`, `last Friday` | `'next weekend' is not a supported date phrase; use 'today', 'this weekend', or a date such as 2026-12-16` |
+
+Invalid dates, reversed ranges, and more than one date expression are rejected the same way. Bare numbers are not dates: street numbers (`2026 E Apache Blvd`, including after "in"), ZIP codes, record IDs, and counts such as "top 10" are left in the question.
+
+How each tool applies the days:
+
+- **General Offenses** (`OccurrenceDatetime`): records whose occurrence time falls from Phoenix midnight of the first day up to, but not including, Phoenix midnight after the last day.
+- **Street Closures** (`StartDate`, `EndDate`): closures whose date span overlaps any requested day. The layer stores both dates as Phoenix midnight. The overlap rule rests on two assumptions that Tempe does not document and that were inferred from the data: `EndDate` is **inclusive** (the last active day, so a closure ending Saturday counts for "this weekend"), and a missing `EndDate` means the closure is **ongoing**. Daily work hours (`HoursFrom`, `HoursTo`) are not considered.
+
+The date predicate is part of every query in a dated run, including corrections, the repair, and zero-result relaxation. Relaxation may change other filters but never the requested dates.
+
+For a dated question the agent first requests the layer's metadata (`<layer>?f=json`, counted toward the ArcGIS budget) and separates three things:
+
+- **Reported span:** the layer's `timeInfo.timeExtent`, present on time-enabled layers. Each bound counts as the whole Phoenix day it falls on. ArcGIS reports it for any time-enabled layer, and it may only be the range of dates that happen to exist, so on its own it never confirms coverage.
+- **Confirmed coverage:** the days for which the source holds every record. A reported span counts as confirmed only when the tool sets `time_extent_confirms_coverage = True`, which is allowed only when the publisher states that the time extent is that complete span. Neither Tempe tool sets it.
+- **Last edit time** (`editingInfo.dataLastEditDate`): shown separately and never treated as coverage. TempeSense also never infers coverage from the dates of returned rows.
+
+| Coverage | Meaning | What the run does |
+| :--- | :--- | :--- |
+| `confirmed` | Confirmed coverage includes every requested day | Queries normally; zero rows are reported as "No matching records were found" |
+| `partial` | Confirmed coverage includes only some requested days | Queries all requested days and names which days are covered and which are unconfirmed |
+| `outside` | Confirmed coverage includes none of the requested days | Stops before querying records: outcome `outside_coverage`, explaining that the source cannot answer for those dates |
+| `unconfirmed` | Only a reported span, an edit time, nothing, or failed metadata | Queries normally and states what is known. Zero rows are reported as "The feed returned no matching records …", followed by "Coverage for … is unconfirmed, so this does not show that no such records exist." |
+
+A reported span that ends before the requested dates is still `unconfirmed`: the records query runs, and the summary notes that the reported span does not include those dates. Neither live Tempe layer is time-enabled today, so live dated questions report coverage as `unconfirmed`.
 
 ### Run Budget
 
-Each run shares one budget: 5 LLM calls, 3 ArcGIS requests, and a 120-second deadline. The routing call counts too.
+Each run shares one budget: 5 LLM calls, 4 ArcGIS requests, and a 120-second deadline. The routing call counts too, and so does the coverage metadata request for dated questions.
 
 The deadline is a budget for *starting* requests. No LLM or ArcGIS request starts after it passes, and each request's configured timeout (60 s for the LLM, 15 s for ArcGIS) is capped by the time left. It is not a hard limit on total run time: a single HTTP call already in flight can overrun it. The `requests` timeout limits each connect and read, not the whole download.
 
@@ -173,8 +218,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 146 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 147 passed, 4 skipped (as in CI)
+pytest -v                               # 256 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 257 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -185,7 +230,10 @@ Each fixture in `fixtures/replay/` replays a full CLI run through the real agent
 
 ```bash
 python3 replay_scenarios.py
+python3 replay_scenarios.py --show closures_weekend_outside_coverage   # one scenario's full CLI output
 ```
+
+Dated scenarios use a fixed clock (Wednesday 2026-12-16 10:00 Phoenix time, so "this weekend" is 2026-12-19 to 2026-12-20); fixtures without a `now` value use the same fixed time. A fixture with `"time_extent_confirms_coverage": true` stands in for a publisher that establishes its time extent as coverage.
 
 It prints one `PASS`/`FAIL` line per scenario (outcome, call counts, and a digest of the requests sent) and exits `1` on any failure. The output is identical from run to run.
 
@@ -195,6 +243,13 @@ It prints one `PASS`/`FAIL` line per scenario (outcome, call counts, and a diges
 | `closures_zero_result_relaxation.json` | Street Closures | The original query returns nothing; the relaxed query's records are labeled as broader results |
 | `offenses_upstream_failure.json` | General Offenses | HTTP 503 ends the run as `upstream_error` after one request, with no LLM repair |
 | `closures_query_error_retry.json` | Street Closures | ArcGIS rejects the query once (code 400); the repair resends the identical request and the second response succeeds |
+| `closures_weekend_outside_coverage.json` | Street Closures | "Is University Drive closed for construction this weekend?" with confirmed coverage ending 2026-12-12 and a more recent edit: the CLI explains the source cannot answer for those dates and sends no records query |
+| `closures_weekend_reported_span_only.json` | Street Closures | The same question with the same span ending 2026-12-12, but only as a generic reported span: the records query and relaxation still run, and the CLI says the feed returned no matching records and that coverage is unconfirmed |
+| `closures_weekend_no_records.json` | Street Closures | The same question with confirmed coverage that includes the weekend: original and relaxed queries keep the weekend predicate, and the CLI reports that no matching records were found |
+| `closures_weekend_relaxation_keeps_dates.json` | Street Closures | The relaxed query changes another filter, keeps the weekend predicate, and its records are labeled as broader results |
+| `offenses_partial_coverage.json` | General Offenses | An explicit range only partly inside confirmed coverage: covered and unconfirmed days are named |
+| `offenses_coverage_metadata_unavailable.json` | General Offenses | The metadata request returns HTTP 503: coverage is unconfirmed and the dated query still runs |
+| `closures_today_edit_time_only.json` | Street Closures | Metadata with a recent edit but no time extent: the feed returned no matching records, and coverage is unconfirmed |
 
 A request matches a fixture entry only if the endpoint and every parameter value match (`where`, `orderByFields`, `outFields`, and the rest); parameter order does not matter. Identical requests receive their recorded responses in order. An unexpected request, an unused fixture response, or an unused scripted LLM reply fails the scenario; there is no network fallback. Fixtures are synthetic (record IDs start with `SYN-`) and hold no credentials, headers, prompts, or live municipal records; `test_replay.py` enforces this.
 
@@ -218,6 +273,7 @@ Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combi
 
 ```
 ├── run_municipal_agent.py      # Core ReAct engine, query contract, run budget, Tool Registry, and services
+├── dates_and_coverage.py       # Phoenix date windows, tool date filters, and coverage assessment
 ├── offline_fakes.py            # Scripted LLM and fake ArcGIS transport for tests and the demo
 ├── demo_offline.py             # Offline demo of run outcomes and call counts
 ├── test_baseline.py            # Baseline checks (live network checks are opt-in)
@@ -225,6 +281,7 @@ Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combi
 ├── test_agent_outcomes.py      # End-to-end run outcome tests
 ├── replay_scenarios.py         # Replay transport, fixture loader, and replay runner
 ├── test_replay.py              # Replay scenarios, matching rules, fixture hygiene, network guard
+├── test_dates_and_coverage.py  # Date parsing and boundaries, date predicates, coverage, dated runs
 ├── network_guard.py            # In-process block on outbound network access
 ├── conftest.py                 # Enables the guard when TEMPESENSE_BLOCK_NETWORK=1
 ├── fixtures/replay/            # Synthetic replay scenarios (JSON)

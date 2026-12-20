@@ -1,0 +1,80 @@
+{
+  "description": "General Offenses: an explicit inclusive range of which confirmed coverage includes only the days through 2026-12-15; later days are reported as unconfirmed.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "time_extent_confirms_coverage": true,
+  "tool": "query_tempe_general_offenses",
+  "query": "Any thefts downtown from 2026-12-10 to 2026-12-20?",
+  "llm_replies": [
+    {
+      "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "name": "synthetic layer",
+          "editingInfo": {
+            "lastEditDate": 1797348600000,
+            "dataLastEditDate": 1797348600000
+          },
+          "timeInfo": {
+            "startTimeField": "StartDate",
+            "timeExtent": [
+              1577862000000,
+              1797400800000
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "where": "(CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%') AND OccurrenceDatetime >= TIMESTAMP '2026-12-10 07:00:00' AND OccurrenceDatetime < TIMESTAMP '2026-12-21 07:00:00'",
+          "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {
+              "attributes": {
+                "PrimaryKey": "SYN-OFF-0003",
+                "OffenseCustom": "[23H] THEFT OTHER",
+                "CharacterArea": "DT"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "coverage_status": "partial",
+    "llm_calls": 1,
+    "arcgis_requests": 2,
+    "record_count": 1,
+    "detail_contains": [
+      "2026-12-10 to 2026-12-15 is covered, but coverage for 2026-12-16 to 2026-12-20 is unconfirmed"
+    ],
+    "output_contains": [
+      "Coverage:         partial",
+      "SYN-OFF-0003"
+    ]
+  }
+}

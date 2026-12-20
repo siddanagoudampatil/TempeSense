@@ -6,25 +6,32 @@ Each JSON fixture in fixtures/replay/ scripts the LLM replies, lists every
 ArcGIS request the agent must send with the response to serve for it, and
 states the expected outcome. Running this file replays all scenarios with the
 network blocked, prints one summary line per scenario, and exits 1 if any
-expectation fails. The output is identical from run to run.
+expectation fails. The output is identical from run to run. Pass --show NAME
+to print one scenario's full CLI output instead.
 """
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import io
 import json
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from dates_and_coverage import PHOENIX
 from network_guard import network_blocked
 from offline_fakes import ScriptedLLM
-from run_municipal_agent import ArcGISQueryRequest, MunicipalAgent, TransportResponse
+from run_municipal_agent import ArcGISQueryRequest, MunicipalAgent, TransportResponse, build_default_tool_registry
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "replay"
+
+# Fixtures without "now" still run against a fixed clock, so no replay depends on the real date.
+DEFAULT_REPLAY_NOW = datetime(2026, 12, 16, 10, 0, tzinfo=PHOENIX)
 
 
 class ReplayMismatch(AssertionError):
@@ -83,6 +90,9 @@ class ReplayScenario:
     llm_replies: List[Any]
     exchanges: List[Exchange]
     expected: Dict[str, Any]
+    now: datetime = DEFAULT_REPLAY_NOW
+    # Stands in for a publisher that establishes its time extent as coverage.
+    time_extent_confirms_coverage: bool = False
 
 
 def load_scenario(path: Path) -> ReplayScenario:
@@ -106,6 +116,8 @@ def load_scenario(path: Path) -> ReplayScenario:
         llm_replies=data["llm_replies"],
         exchanges=exchanges,
         expected=data["expected"],
+        now=datetime.fromisoformat(data["now"]) if "now" in data else DEFAULT_REPLAY_NOW,
+        time_extent_confirms_coverage=data.get("time_extent_confirms_coverage", False),
     )
 
 
@@ -125,7 +137,10 @@ def replay(scenario: ReplayScenario) -> ReplayResult:
     """Run one scenario through MunicipalAgent.run; raise ReplayMismatch if traffic diverges."""
     llm = ScriptedLLM(scenario.llm_replies)
     transport = ReplayArcGISTransport(scenario.exchanges)
-    agent = MunicipalAgent(llm=llm, transport=transport)
+    registry = build_default_tool_registry()
+    for tool in registry.list_tools():
+        tool.time_extent_confirms_coverage = scenario.time_extent_confirms_coverage
+    agent = MunicipalAgent(llm=llm, registry=registry, transport=transport, clock=lambda: scenario.now)
     output = io.StringIO()
     with network_blocked(), contextlib.redirect_stdout(output):
         result = agent.run(scenario.query, explicit_tool_name=scenario.tool)
@@ -142,6 +157,10 @@ def check_expectations(replayed: ReplayResult) -> List[str]:
     for key in ("outcome", "tool", "record_count", "llm_calls", "arcgis_requests", "records"):
         if key in expected and result[key] != expected[key]:
             problems.append(f"{key}: expected {expected[key]!r}, got {result[key]!r}")
+    if "coverage_status" in expected:
+        actual = (result["coverage"] or {}).get("status")
+        if actual != expected["coverage_status"]:
+            problems.append(f"coverage status: expected {expected['coverage_status']!r}, got {actual!r}")
     if "broadened_from_where" in expected:
         actual = (result["broadened_from"] or {}).get("where")
         if actual != expected["broadened_from_where"]:
@@ -160,7 +179,22 @@ def _requests_digest(sent: List[ArcGISQueryRequest]) -> str:
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
 
 
+def show(name: str) -> int:
+    matches = [scenario for scenario in load_scenarios() if scenario.name == name]
+    if not matches:
+        print(f"No replay scenario named {name!r} in {FIXTURE_DIR}", file=sys.stderr)
+        return 2
+    print(replay(matches[0]).output, end="")
+    return 0
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Replay the offline ArcGIS scenarios.")
+    parser.add_argument("--show", metavar="NAME", help="print one scenario's full CLI output")
+    args = parser.parse_args()
+    if args.show:
+        return show(args.show)
+
     scenarios = load_scenarios()
     failures = 0
     for scenario in scenarios:

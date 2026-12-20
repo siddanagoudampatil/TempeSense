@@ -48,6 +48,8 @@ def test_fixtures_cover_both_tools_and_the_required_outcomes():
     assert any(r["outcome"] == "success" and r["broadened_from"] is None for r in results)
     assert any(r["outcome"] == "success" and r["broadened_from"] is not None for r in results)
     assert any(r["outcome"] == "upstream_error" for r in results)
+    assert any(r["outcome"] == "outside_coverage" for r in results)
+    assert {r["coverage"]["status"] for r in results if r["coverage"]} == {"confirmed", "partial", "outside", "unconfirmed"}
 
 
 def test_replay_results_are_identical_across_runs():
@@ -69,7 +71,7 @@ def test_fixture_is_synthetic_and_free_of_secrets(path):
     text = path.read_text(encoding="utf-8")
     assert not FORBIDDEN_IN_FIXTURES.search(text)
     data = json.loads(text)
-    assert set(data) == {"description", "tool", "query", "llm_replies", "exchanges", "expected"}
+    assert set(data) - {"now", "time_extent_confirms_coverage"} == {"description", "tool", "query", "llm_replies", "exchanges", "expected"}
     for exchange in data["exchanges"]:
         assert set(exchange["request"]) == {"endpoint", "params"}
         for feature in (exchange["response"].get("payload") or {}).get("features", []):

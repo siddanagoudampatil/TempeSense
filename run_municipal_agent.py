@@ -20,11 +20,25 @@ import re
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import (
-    Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Protocol, Set, Tuple, Type,
+    Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Protocol, Set, Tuple, Type, Union,
 )
 
 from dotenv import load_dotenv
+from dates_and_coverage import (
+    PHOENIX,
+    CoverageAssessment,
+    CoverageStatus,
+    DateWindow,
+    InstantDateFilter,
+    SourceCoverage,
+    SpanDateFilter,
+    UnsupportedDateError,
+    assess_coverage,
+    parse_date_window,
+    read_source_coverage,
+)
 from pydantic import BaseModel, Field, ValidationError, field_validator
 import requests
 
@@ -48,8 +62,11 @@ MAX_WHERE_NESTING_DEPTH = 10
 MAX_SORT_FIELDS = 3
 
 WHERE_KEYWORDS: FrozenSet[str] = frozenset(
-    {"AND", "OR", "NOT", "LIKE", "IN", "IS", "NULL", "BETWEEN"}
+    {"AND", "OR", "NOT", "LIKE", "IN", "IS", "NULL", "BETWEEN", "TIMESTAMP"}
 )
+
+# ArcGIS reads TIMESTAMP literals in the layer's date time reference (UTC for Tempe).
+_TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 # "!=" is accepted but sent to ArcGIS as "<>".
 COMPARISON_OPERATORS: FrozenSet[str] = frozenset({"=", "<>", "!=", "<", "<=", ">", ">="})
@@ -124,7 +141,7 @@ class _WhereParser:
                      | FIELD ["NOT"] "IN" "(" literal ("," literal)* ")"
                      | FIELD ["NOT"] "BETWEEN" literal "AND" literal
                      | FIELD "IS" ["NOT"] "NULL"
-        literal     := string | number
+        literal     := string | number | "TIMESTAMP" 'YYYY-MM-DD HH:MM:SS'
 
     Strings are single-quoted with '' as the escaped quote. Anything else
     (functions, subqueries, comments, semicolons, double quotes, arithmetic,
@@ -137,6 +154,7 @@ class _WhereParser:
         self._fields_by_upper = fields_by_upper
         self._index = 0
         self.field_problems: List[str] = []
+        self.referenced_fields: Set[str] = set()  # Canonical names of known fields used.
 
     def parse(self) -> None:
         self._expression(depth=0)
@@ -198,7 +216,9 @@ class _WhereParser:
             return
         if subject.kind != "name":
             self._fail(f"expected a field name but found {subject.text!r}", subject)
-        if subject.text.upper() not in self._fields_by_upper:
+        if subject.text.upper() in self._fields_by_upper:
+            self.referenced_fields.add(self._fields_by_upper[subject.text.upper()])
+        else:
             problem = _describe_field_problem(subject.text)
             if problem not in self.field_problems:
                 self.field_problems.append(problem)
@@ -236,10 +256,21 @@ class _WhereParser:
 
     def _literal(self) -> None:
         token = self._advance("a literal")
-        if token.kind == "string":
+        if token.kind == "keyword" and token.text == "TIMESTAMP":
+            self._timestamp_value()
+        elif token.kind == "string":
             self._check_string_length(token)
         elif token.kind != "number":
             self._fail(f"expected a quoted string or number but found {token.text!r}", token)
+
+    def _timestamp_value(self) -> None:
+        token = self._advance("a quoted timestamp")
+        try:
+            if token.kind != "string":
+                raise ValueError
+            datetime.strptime(token.text[1:-1], _TIMESTAMP_FORMAT)
+        except ValueError:
+            self._fail(f"TIMESTAMP requires 'YYYY-MM-DD HH:MM:SS' but found {token.text!r}", token)
 
     def _string_literal(self) -> None:
         token = self._advance("a quoted string")
@@ -270,6 +301,11 @@ def _render_where(tokens: List[_WhereToken], fields_by_upper: Mapping[str, str])
 
 def normalize_where_clause(where_clause: Any, allowed_fields: Set[str]) -> str:
     """Validate a WHERE clause against the supported grammar and return its canonical form."""
+    return _parse_where(where_clause, allowed_fields)[0]
+
+
+def _parse_where(where_clause: Any, allowed_fields: Set[str]) -> Tuple[str, Set[str]]:
+    """Return the canonical clause and the allowed fields it references."""
     if not isinstance(where_clause, str) or not where_clause.strip():
         raise QueryContractError(["where clause is empty; use 1=1 to match all records"])
     if len(where_clause) > MAX_WHERE_CLAUSE_LENGTH:
@@ -284,7 +320,7 @@ def normalize_where_clause(where_clause: Any, allowed_fields: Set[str]) -> str:
         raise QueryContractError(parser.field_problems + syntax_error.problems) from None
     if parser.field_problems:
         raise QueryContractError(parser.field_problems)
-    return _render_where(tokens, fields_by_upper)
+    return _render_where(tokens, fields_by_upper), parser.referenced_fields
 
 
 def normalize_out_fields(out_fields: Any, allowed_fields: Set[str]) -> Tuple[str, ...]:
@@ -345,10 +381,12 @@ class ArcGISQueryRequest:
     """A validated ArcGIS query. Build it only through build_query_request."""
 
     endpoint: str
-    where: str
+    where: str  # The full filter sent, including any date predicate.
     out_fields: Tuple[str, ...]
     order_by_fields: Tuple[str, ...]
     result_record_count: int
+    filter_where: str  # The LLM's filter alone, without the date predicate.
+    date_window: Optional[DateWindow] = None
 
     @property
     def params(self) -> Dict[str, str]:
@@ -379,19 +417,28 @@ def _check_tool_allowlists(tool: "BaseMunicipalTool") -> None:
         raise RuntimeError(f"{tool.name} allowlists include restricted fields {sorted(leaked)}")
 
 
-def build_query_request(tool: "BaseMunicipalTool", args: BaseModel) -> ArcGISQueryRequest:
+def build_query_request(
+    tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
+) -> ArcGISQueryRequest:
     """
     The single construction and validation boundary for ArcGIS queries.
 
     Checks the filter, every output field and every sort field, and the record
-    count, then returns the canonical request. Raises QueryContractError listing
-    every problem found so one correction prompt can address all of them.
+    count, then returns the canonical request. With a date window, the tool's
+    date predicate is ANDed onto the filter and the combined clause is validated
+    again; the LLM's own filter may not touch the tool's date fields, so the
+    requested dates cannot be widened, narrowed, or dropped by any attempt.
+    Raises QueryContractError listing every problem found so one correction
+    prompt can address all of them.
     """
     _check_tool_allowlists(tool)
     problems: List[str] = []
-    where = out_fields = order_by = None
+    where = filter_where = out_fields = order_by = None
     try:
-        where = normalize_where_clause(getattr(args, "where", None), tool.output_fields)
+        filter_where, referenced = _parse_where(getattr(args, "where", None), tool.output_fields)
+        where = filter_where
+        if date_window is not None:
+            where = _with_date_predicate(tool, filter_where, referenced, date_window)
     except QueryContractError as error:
         problems.extend(error.problems)
     try:
@@ -421,7 +468,41 @@ def build_query_request(tool: "BaseMunicipalTool", args: BaseModel) -> ArcGISQue
         out_fields=out_fields,
         order_by_fields=order_by,
         result_record_count=record_count,
+        filter_where=filter_where,
+        date_window=date_window,
     )
+
+
+def _with_date_predicate(
+    tool: "BaseMunicipalTool", filter_where: str, referenced: Set[str], date_window: DateWindow
+) -> str:
+    if tool.date_filter is None:
+        raise QueryContractError([f"{tool.name} has no date field, so it cannot filter by date"])
+    touched = sorted(referenced & set(tool.date_filter.fields))
+    if touched:
+        raise QueryContractError(
+            [f"dates are filtered automatically to {date_window.describe()}; remove conditions on {touched}"]
+        )
+    predicate = tool.date_filter.predicate(date_window)
+    combined = predicate if filter_where == "1 = 1" else f"({filter_where}) AND {predicate}"
+    return normalize_where_clause(combined, tool.output_fields)
+
+
+@dataclass(frozen=True)
+class ArcGISMetadataRequest:
+    """A request for a layer's metadata JSON (its URL without /query); it takes no user input."""
+
+    endpoint: str
+
+    @property
+    def params(self) -> Dict[str, str]:
+        return {"f": "json"}
+
+
+def build_metadata_request(tool: "BaseMunicipalTool") -> ArcGISMetadataRequest:
+    if not tool.endpoint.endswith("/query"):
+        raise RuntimeError(f"{tool.name} endpoint does not end in /query")
+    return ArcGISMetadataRequest(endpoint=tool.endpoint[: -len("/query")])
 
 
 # ==============================================================================
@@ -442,7 +523,7 @@ class RunBudget:
     def __init__(
         self,
         max_llm_calls: int = 5,
-        max_arcgis_requests: int = 3,
+        max_arcgis_requests: int = 4,
         deadline_seconds: float = 120.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -498,8 +579,11 @@ class TransportResponse:
     payload: Any  # Parsed JSON body, or None when the body was not JSON.
 
 
+ArcGISRequest = Union[ArcGISQueryRequest, ArcGISMetadataRequest]
+
+
 class ArcGISTransport(Protocol):
-    def send(self, request: ArcGISQueryRequest, timeout: float) -> TransportResponse:
+    def send(self, request: ArcGISRequest, timeout: float) -> TransportResponse:
         """Perform one HTTP request; raise OSError (requests errors are OSErrors) if it fails."""
         ...
 
@@ -509,7 +593,7 @@ class RequestsTransport:
 
     user_agent = "ASU-CSE598-AgenticAI/1.0 (TempeSense)"
 
-    def send(self, request: ArcGISQueryRequest, timeout: float) -> TransportResponse:
+    def send(self, request: ArcGISRequest, timeout: float) -> TransportResponse:
         response = requests.get(
             request.endpoint,
             params=request.params,
@@ -537,20 +621,35 @@ class ArcGISClient:
         self._transport = transport
         self._budget = budget
 
-    def fetch(self, tool: "BaseMunicipalTool", args: BaseModel) -> ArcGISResponse:
+    def fetch(
+        self, tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
+    ) -> ArcGISResponse:
         # Validate before charging the budget: a rejected query costs no request.
-        request = build_query_request(tool, args)
-        timeout = self._budget.start_arcgis_request(ARCGIS_TIMEOUT_SECONDS)
-        try:
-            response = self._transport.send(request, timeout)
-        except OSError as exc:
-            raise UpstreamError(f"ArcGIS request failed: {exc}") from exc
+        request = build_query_request(tool, args, date_window)
+        response = self._send(request)
         features = _features_from_response(response)
         return ArcGISResponse(
             request=request,
             status_code=response.status_code,
             features=_project_features(features, request.out_fields),
         )
+
+    def fetch_metadata(self, tool: "BaseMunicipalTool") -> Dict[str, Any]:
+        """Return the layer's metadata JSON; it counts toward the ArcGIS request budget."""
+        response = self._send(build_metadata_request(tool))
+        payload = response.payload
+        if response.status_code != 200:
+            raise UpstreamError(f"ArcGIS returned HTTP {response.status_code}")
+        if not isinstance(payload, dict) or "error" in payload:
+            raise UpstreamError(f"ArcGIS returned no usable layer metadata: {_error_text(payload)}")
+        return payload
+
+    def _send(self, request: "ArcGISRequest") -> TransportResponse:
+        timeout = self._budget.start_arcgis_request(ARCGIS_TIMEOUT_SECONDS)
+        try:
+            return self._transport.send(request, timeout)
+        except OSError as exc:
+            raise UpstreamError(f"ArcGIS request failed: {exc}") from exc
 
 
 def _features_from_response(response: TransportResponse) -> List[Any]:
@@ -603,6 +702,11 @@ class BaseMunicipalTool(abc.ABC):
     output_fields is the explicit allowlist for projections and filters;
     sortable_fields is the allowlist for orderByFields. Neither may contain
     RESTRICTED_LOCATION_FIELDS. valid_schema_fields documents the full layer.
+    date_filter says how a requested date window maps onto the tool's own date
+    fields; None means the tool cannot answer date-bounded questions.
+    time_extent_confirms_coverage may be True only when the publisher states
+    that the layer's time extent is the span for which it holds every record;
+    only then can a run report confirmed coverage or skip the records query.
     """
 
     name: str
@@ -612,6 +716,8 @@ class BaseMunicipalTool(abc.ABC):
     valid_schema_fields: Set[str]
     output_fields: FrozenSet[str]
     sortable_fields: FrozenSet[str]
+    date_filter: Optional[Union[InstantDateFilter, SpanDateFilter]] = None
+    time_extent_confirms_coverage: bool = False
     args_schema: Type[BaseModel]
     system_prompt: str
     zero_records_hint: str
@@ -748,6 +854,7 @@ class GeneralOffensesTool(BaseMunicipalTool):
     valid_schema_fields = GENERAL_OFFENSES_VALID_FIELDS
     output_fields = GENERAL_OFFENSES_OUTPUT_FIELDS
     sortable_fields = GENERAL_OFFENSES_SORTABLE_FIELDS
+    date_filter = InstantDateFilter("OccurrenceDatetime")
     args_schema = GeneralOffensesQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -924,6 +1031,7 @@ class StreetClosuresTool(BaseMunicipalTool):
     valid_schema_fields = STREET_CLOSURES_VALID_FIELDS
     output_fields = STREET_CLOSURES_OUTPUT_FIELDS
     sortable_fields = STREET_CLOSURES_SORTABLE_FIELDS
+    date_filter = SpanDateFilter(start_field="StartDate", end_field="EndDate")
     args_schema = StreetClosuresQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1126,6 +1234,8 @@ class RunOutcome:
     UPSTREAM_ERROR = "upstream_error"
     LLM_UNAVAILABLE = "llm_unavailable"
     BUDGET_EXHAUSTED = "budget_exhausted"
+    UNSUPPORTED_DATE = "unsupported_date"
+    OUTSIDE_COVERAGE = "outside_coverage"
 
 
 _FAILURE_OUTCOMES: Tuple[Tuple[Type[Exception], str], ...] = (
@@ -1134,6 +1244,7 @@ _FAILURE_OUTCOMES: Tuple[Tuple[Type[Exception], str], ...] = (
     (UpstreamError, RunOutcome.UPSTREAM_ERROR),
     (LLMUnavailableError, RunOutcome.LLM_UNAVAILABLE),
     (BudgetExhausted, RunOutcome.BUDGET_EXHAUSTED),
+    (UnsupportedDateError, RunOutcome.UNSUPPORTED_DATE),
 )
 _EXPECTED_FAILURES = tuple(error_type for error_type, _ in _FAILURE_OUTCOMES)
 
@@ -1146,9 +1257,22 @@ class _Retrieval(NamedTuple):
     broadened_from: Optional[ArcGISQueryRequest] = None
 
 
+@dataclass
+class _Run:
+    """State shared by the steps of one agent run."""
+
+    query: str
+    tool: "BaseMunicipalTool"
+    client: ArcGISClient
+    budget: RunBudget
+    date_window: Optional[DateWindow] = None
+    coverage: Optional[CoverageAssessment] = None
+
+
 def _describe_broadening(original: ArcGISQueryRequest, broader: ArcGISQueryRequest) -> List[str]:
-    """List each query argument the relaxation changed, as "name: old -> new"."""
-    before, after = original.as_arguments(), broader.as_arguments()
+    """List each query argument the relaxation changed, as "name: old -> new"; dates never change."""
+    before = {**original.as_arguments(), "where": original.filter_where}
+    after = {**broader.as_arguments(), "where": broader.filter_where}
     return [f"{name}: {before[name]} -> {after[name]}" for name in before if before[name] != after[name]]
 
 
@@ -1163,8 +1287,9 @@ class MunicipalAgent:
     """
     Orchestrates perception, intent routing, parameter reasoning, execution, and presentation.
 
-    llm, transport and budget_factory default to the live OpenAI-compatible model,
-    HTTP transport and RunBudget; tests and the offline demo inject fakes.
+    llm, transport, budget_factory and clock default to the live OpenAI-compatible
+    model, HTTP transport, RunBudget and the current Phoenix time; tests and the
+    offline demo inject fakes. The clock decides what "today" means.
     """
 
     def __init__(
@@ -1173,10 +1298,12 @@ class MunicipalAgent:
         llm: Optional[ChatModel] = None,
         transport: Optional[ArcGISTransport] = None,
         budget_factory: Optional[Callable[[], RunBudget]] = None,
+        clock: Optional[Callable[[], datetime]] = None,
     ):
         self.registry = registry if registry is not None else build_default_tool_registry()
         self.transport = transport if transport is not None else RequestsTransport()
         self.budget_factory = budget_factory if budget_factory is not None else RunBudget
+        self.clock = clock if clock is not None else (lambda: datetime.now(PHOENIX))
         self.llm = llm if llm is not None else self._llm_from_environment()
 
     @staticmethod
@@ -1243,20 +1370,20 @@ class MunicipalAgent:
 
         return self.registry.get_default_tool().name
 
-    def _llm_extract_parameters(
-        self,
-        query: str,
-        tool: BaseMunicipalTool,
-        budget: RunBudget,
-        error_feedback: Optional[str] = None,
-    ) -> BaseModel:
+    def _llm_extract_parameters(self, run: "_Run", error_feedback: Optional[str] = None) -> BaseModel:
         """
         Ask the LLM for tool arguments. Raises QueryContractError when the reply is
         not a JSON object of valid arguments; the caller decides whether to correct.
         """
+        system_prompt = run.tool.system_prompt
+        if run.date_window is not None:
+            system_prompt += (
+                f"\n\nDATE FILTER: Records are limited to {run.date_window.describe()} (Phoenix time) "
+                f"automatically. Do not add conditions on {list(run.tool.date_filter.fields)}."
+            )
         messages = [
-            {"role": "system", "content": tool.system_prompt},
-            {"role": "user", "content": query},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": run.query},
         ]
         if error_feedback:
             messages.append(
@@ -1269,9 +1396,9 @@ class MunicipalAgent:
                 }
             )
 
-        raw_arguments = self._complete_json(messages, budget)
+        raw_arguments = self._complete_json(messages, run.budget)
         try:
-            return tool.args_schema(**raw_arguments)
+            return run.tool.args_schema(**raw_arguments)
         except ValidationError as exc:
             raise QueryContractError(
                 [f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()]
@@ -1281,7 +1408,6 @@ class MunicipalAgent:
         self, user_query: str, explicit_tool_name: Optional[str] = None
     ) -> Dict[str, Any]:
         budget = self.budget_factory()
-        client = ArcGISClient(self.transport, budget)
 
         print("=" * 80)
         print("  TEMPESENSE: AUTONOMOUS AGENT RUN")
@@ -1292,23 +1418,35 @@ class MunicipalAgent:
         print(f"  Target Service:   {tool.display_name}")
         print(f"  AI Model:         {self.llm.name}")
 
+        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget)
         response: Optional[ArcGISResponse] = None
         broadened_from: Optional[ArcGISQueryRequest] = None
         try:
-            response, outcome, detail, broadened_from = self._retrieve(user_query, tool, client, budget)
+            run.date_window = self._resolve_date_window(run)
+            if run.date_window is not None:
+                run.coverage = self._check_coverage(run)
+            if run.coverage is not None and run.coverage.status == CoverageStatus.OUTSIDE:
+                # Only confirmed coverage reaches OUTSIDE; a reported span never skips the query.
+                outcome, detail = RunOutcome.OUTSIDE_COVERAGE, run.coverage.summary
+            else:
+                response, outcome, detail, broadened_from = self._retrieve(run)
+                detail = self._with_coverage_note(run, outcome, detail)
         except _EXPECTED_FAILURES as failure:
             outcome, detail = _outcome_for_failure(failure), str(failure)
         features = response.features if response is not None else []
 
         if broadened_from is not None:
             print("\n[STEP 4: BROADER RESULTS — THE ORIGINAL QUERY RETURNED NO RECORDS]")
-            print(f"  These records match the broader filter: {response.request.where}")
-            print(f"  They do not match the original filter:  {broadened_from.where}\n")
+            print(f"  These records match the broader filter: {response.request.filter_where}")
+            print(f"  They do not match the original filter:  {broadened_from.filter_where}")
+            if run.date_window is not None:
+                print(f"  Both filters are limited to {run.date_window.describe()}.")
+            print()
             tool.display_records(features)
         elif response is not None:
             print("\n[STEP 4: RETRIEVED MUNICIPAL RECORDS]")
             tool.display_records(features)
-        self._print_outcome(tool, response, outcome, detail, budget)
+        self._print_outcome(run, response, outcome, detail)
 
         return {
             "query": user_query,
@@ -1321,6 +1459,8 @@ class MunicipalAgent:
             "llm_calls": budget.llm_calls,
             "arcgis_requests": budget.arcgis_requests,
             "broadened_from": broadened_from.as_arguments() if broadened_from is not None else None,
+            "date_window": run.date_window.as_dict() if run.date_window is not None else None,
+            "coverage": run.coverage.as_dict() if run.coverage is not None else None,
         }
 
     def _select_tool(
@@ -1336,73 +1476,103 @@ class MunicipalAgent:
         print(f"  Selected Tool:    {tool.name}")
         return tool
 
-    def _retrieve(
-        self, user_query: str, tool: BaseMunicipalTool, client: ArcGISClient, budget: RunBudget
-    ) -> _Retrieval:
+    def _resolve_date_window(self, run: "_Run") -> Optional[DateWindow]:
+        today = self.clock().astimezone(PHOENIX).date()
+        window = parse_date_window(run.query, today)
+        if window is None:
+            return None
+        if run.tool.date_filter is None:
+            raise UnsupportedDateError(f"{run.tool.display_name} has no date field, so it cannot filter by date")
+        print("\n[DATE FILTER]")
+        print(f"  Requested dates:  {window.describe()}, Phoenix time, inclusive")
+        print(f"  Applied as:       {run.tool.date_filter.predicate(window)}")
+        return window
+
+    def _check_coverage(self, run: "_Run") -> CoverageAssessment:
+        print("\n[SOURCE COVERAGE]")
+        try:
+            metadata = run.client.fetch_metadata(run.tool)
+            coverage = read_source_coverage(metadata, run.tool.time_extent_confirms_coverage)
+        except (UpstreamError, BudgetExhausted) as unavailable:
+            # Coverage is advisory: without metadata the run continues, unconfirmed.
+            coverage = SourceCoverage(unavailable_reason=str(unavailable))
+        assessment = assess_coverage(coverage, run.date_window)
+        if coverage.unavailable_reason:
+            span = "metadata unavailable"
+        elif coverage.reported_from or coverage.reported_through:
+            span = f"{coverage.reported_from or 'unknown'} through {coverage.reported_through or 'unknown'}"
+        else:
+            span = "not reported"
+        print(f"  Reported span:     {span}")
+        print(f"  Confirmed:         {'yes, the publisher establishes this span as coverage' if coverage.confirmed else 'no'}")
+        if coverage.last_edit is not None:
+            print(f"  Last edited:       {coverage.last_edit:%Y-%m-%d %H:%M} Phoenix time (not coverage)")
+        print(f"  Assessment:        {assessment.status} — {assessment.summary}")
+        return assessment
+
+    @staticmethod
+    def _with_coverage_note(run: "_Run", outcome: str, detail: str) -> str:
+        if run.coverage is None or outcome not in (RunOutcome.SUCCESS, RunOutcome.NO_RESULTS):
+            return detail
+        note = detail
+        if outcome == RunOutcome.NO_RESULTS and run.coverage.unconfirmed_days:
+            note += (
+                f" Coverage for {run.coverage.unconfirmed_days} is unconfirmed, "
+                "so this does not show that no such records exist."
+            )
+        return f"{note} {run.coverage.summary}"
+
+    def _retrieve(self, run: "_Run") -> _Retrieval:
         """Return the run's records and outcome, or raise one of the expected failures."""
         print("\n[STEP 2: MULTI-POSSIBILITY REASONING & SCHEMA VALIDATION]")
         try:
-            response = self._dispatch_with_guardrail(user_query, tool, client, budget)
+            response = self._dispatch_with_guardrail(run)
         except ArcGISQueryError as server_rejection:
-            response = self._dispatch_repair(user_query, tool, client, budget, server_rejection)
+            response = self._dispatch_repair(run, server_rejection)
 
         if response.features:
             return _Retrieval(response, RunOutcome.SUCCESS, f"Retrieved {len(response.features)} record(s).")
-        return self._relax_zero_results(user_query, tool, client, budget, response)
+        return self._relax_zero_results(run, response)
 
-    def _dispatch_with_guardrail(
-        self, user_query: str, tool: BaseMunicipalTool, client: ArcGISClient, budget: RunBudget
-    ) -> ArcGISResponse:
+    def _dispatch_with_guardrail(self, run: "_Run") -> ArcGISResponse:
         """Initial extraction plus at most one guardrail correction, which must also pass."""
         try:
-            args = self._llm_extract_parameters(user_query, tool, budget)
-            return self._dispatch(tool, args, client)
+            args = self._llm_extract_parameters(run)
+            return self._dispatch(run, args)
         except QueryContractError as rejection:
             print(f"  [GUARDRAIL REJECTED] {rejection}")
             print("  Requesting a corrected query against the verified schema...")
             corrected = self._llm_extract_parameters(
-                user_query, tool, budget, error_feedback=self._guardrail_feedback(tool, rejection)
+                run, error_feedback=self._guardrail_feedback(run.tool, rejection)
             )
-            return self._dispatch(tool, corrected, client)
+            return self._dispatch(run, corrected)
 
-    def _dispatch_repair(
-        self,
-        user_query: str,
-        tool: BaseMunicipalTool,
-        client: ArcGISClient,
-        budget: RunBudget,
-        server_rejection: ArcGISQueryError,
-    ) -> ArcGISResponse:
+    def _dispatch_repair(self, run: "_Run", server_rejection: ArcGISQueryError) -> ArcGISResponse:
         """One repair attempt after ArcGIS rejected the query; the repair must pass the guardrail."""
         print(f"  [QUERY ERROR] {server_rejection}")
         print("  [STEP 3b: AGENTIC SELF-CORRECTION LOOP]")
-        repaired = self._llm_extract_parameters(
-            user_query, tool, budget, error_feedback=str(server_rejection)
-        )
-        return self._dispatch(tool, repaired, client)
+        repaired = self._llm_extract_parameters(run, error_feedback=str(server_rejection))
+        return self._dispatch(run, repaired)
 
-    def _relax_zero_results(
-        self,
-        user_query: str,
-        tool: BaseMunicipalTool,
-        client: ArcGISClient,
-        budget: RunBudget,
-        original: ArcGISResponse,
-    ) -> _Retrieval:
+    def _relax_zero_results(self, run: "_Run", original: ArcGISResponse) -> _Retrieval:
         print("  [STEP 3c: 0 RECORDS RETURNED — EXPLORING ALTERNATIVE POSSIBILITIES]")
+        scope = f" for {run.date_window.describe()}" if run.date_window is not None else ""
+        none_found = self._none_found(run)
         feedback = (
-            f"The previous WHERE clause '{original.request.where}' returned 0 records. "
-            f"{tool.zero_records_hint}"
+            f"The previous WHERE clause '{original.request.filter_where}' returned 0 records{scope}. "
+            f"{run.tool.zero_records_hint}"
         )
         try:
-            relaxed_args = self._llm_extract_parameters(user_query, tool, budget, error_feedback=feedback)
-            relaxed = self._dispatch(tool, relaxed_args, client)
+            relaxed_args = self._llm_extract_parameters(run, error_feedback=feedback)
+            relaxed = self._dispatch(run, relaxed_args)
         except (QueryContractError, ArcGISQueryError, LLMUnavailableError, BudgetExhausted) as reason:
             # The original query was valid and matched nothing, so that empty result
             # stands. Upstream failures are not caught here: they end the run.
             print(f"  [NOTICE] Relaxation not completed ({reason}); keeping the original empty result.")
             return _Retrieval(
-                original, RunOutcome.NO_RESULTS, f"No matching records; relaxation not completed: {reason}"
+                original,
+                RunOutcome.NO_RESULTS,
+                f"{none_found}{scope}; relaxation not completed: {reason}.",
             )
 
         if relaxed.features:
@@ -1410,16 +1580,28 @@ class MunicipalAgent:
             print("  [NOTICE] The original query returned no records; showing results from a broader query.")
             for change in changes:
                 print(f"    Changed {change}")
+            if run.date_window is not None:
+                print(f"    Kept dates: {run.date_window.describe()}")
             detail = (
-                f"The original query returned no records. Showing {len(relaxed.features)} broader result(s); "
-                f"changed {'; '.join(changes)}."
+                f"The original query returned no records{scope}. Showing {len(relaxed.features)} broader "
+                f"result(s); changed {'; '.join(changes)}."
             )
             return _Retrieval(relaxed, RunOutcome.SUCCESS, detail, broadened_from=original.request)
         print("  [NOTICE] Relaxed query also returned 0 records.")
-        return _Retrieval(original, RunOutcome.NO_RESULTS, "No matching records for the original or relaxed query.")
+        return _Retrieval(
+            original, RunOutcome.NO_RESULTS, f"{none_found}{scope} by the original or relaxed query."
+        )
 
-    def _dispatch(self, tool: BaseMunicipalTool, args: BaseModel, client: ArcGISClient) -> ArcGISResponse:
-        response = client.fetch(tool, args)
+    @staticmethod
+    def _none_found(run: "_Run") -> str:
+        # "Found" implies the records would be there; without confirmed coverage the
+        # wording stays with what the feed returned.
+        if run.coverage is None or run.coverage.status == CoverageStatus.CONFIRMED:
+            return "No matching records were found"
+        return "The feed returned no matching records"
+
+    def _dispatch(self, run: "_Run", args: BaseModel) -> ArcGISResponse:
+        response = run.client.fetch(run.tool, args, run.date_window)
         request = response.request
         print("\n[STEP 3: VALIDATED TOOL EXECUTION]")
         print(f"  Endpoint:            {request.endpoint}")
@@ -1440,21 +1622,19 @@ class MunicipalAgent:
         )
 
     @staticmethod
-    def _print_outcome(
-        tool: BaseMunicipalTool,
-        response: Optional[ArcGISResponse],
-        outcome: str,
-        detail: str,
-        budget: RunBudget,
-    ) -> None:
+    def _print_outcome(run: "_Run", response: Optional[ArcGISResponse], outcome: str, detail: str) -> None:
         print("\n[RUN OUTCOME]")
         print(f"  Outcome:          {outcome}")
         print(f"  Detail:           {detail}")
-        print(f"  LLM calls:        {budget.llm_calls} of {budget.max_llm_calls}")
-        print(f"  ArcGIS requests:  {budget.arcgis_requests} of {budget.max_arcgis_requests}")
+        if run.date_window is not None:
+            print(f"  Dates:            {run.date_window.describe()}, Phoenix time")
+        if run.coverage is not None:
+            print(f"  Coverage:         {run.coverage.status}")
+        print(f"  LLM calls:        {run.budget.llm_calls} of {run.budget.max_llm_calls}")
+        print(f"  ArcGIS requests:  {run.budget.arcgis_requests} of {run.budget.max_arcgis_requests}")
         if response is not None:
             print(
-                f"  Provenance:       {len(response.features)} record(s) from {tool.endpoint} "
+                f"  Provenance:       {len(response.features)} record(s) from {run.tool.endpoint} "
                 f"(HTTP {response.status_code}), limited to the requested fields."
             )
         print("\n" + "=" * 80)

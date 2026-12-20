@@ -1,0 +1,90 @@
+{
+  "description": "Street Closures: metadata has a recent edit time but no time extent, so the CLI says the feed returned no matching closures today and that coverage is unconfirmed.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_street_closures",
+  "query": "Is Mill Ave closed today?",
+  "llm_replies": [
+    {
+      "where": "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'"
+    },
+    {
+      "where": "StreetLocation LIKE '%MILL%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "name": "synthetic layer",
+          "editingInfo": {
+            "lastEditDate": 1797348600000,
+            "dataLastEditDate": 1797348600000
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "(StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%') AND StartDate < TIMESTAMP '2026-12-17 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-16 07:00:00' OR EndDate IS NULL)",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": []
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "(StreetLocation LIKE '%MILL%') AND StartDate < TIMESTAMP '2026-12-17 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-16 07:00:00' OR EndDate IS NULL)",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "no_results",
+    "coverage_status": "unconfirmed",
+    "llm_calls": 2,
+    "arcgis_requests": 3,
+    "record_count": 0,
+    "detail_contains": [
+      "The feed returned no matching records for today (2026-12-16)",
+      "Coverage for 2026-12-16 is unconfirmed",
+      "The feed does not confirm which dates it covers",
+      "an edit time does not establish coverage"
+    ],
+    "output_contains": [
+      "Reported span:     not reported",
+      "Confirmed:         no",
+      "Last edited:       2026-12-15 08:30 Phoenix time (not coverage)"
+    ]
+  }
+}

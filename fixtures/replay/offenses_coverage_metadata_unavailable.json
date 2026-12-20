@@ -1,0 +1,66 @@
+{
+  "description": "General Offenses: the metadata request fails with HTTP 503, so coverage is unconfirmed, but the dated records query still runs and succeeds.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_general_offenses",
+  "query": "Any thefts downtown today?",
+  "llm_replies": [
+    {
+      "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 503,
+        "payload": null
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "where": "(CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%') AND OccurrenceDatetime >= TIMESTAMP '2026-12-16 07:00:00' AND OccurrenceDatetime < TIMESTAMP '2026-12-17 07:00:00'",
+          "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {
+              "attributes": {
+                "PrimaryKey": "SYN-OFF-0004",
+                "OffenseCustom": "[23C] SHOPLIFTING",
+                "CharacterArea": "DT"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "coverage_status": "unconfirmed",
+    "llm_calls": 1,
+    "arcgis_requests": 2,
+    "record_count": 1,
+    "detail_contains": [
+      "Coverage metadata is unavailable (ArcGIS returned HTTP 503), so coverage for today (2026-12-16) is unconfirmed."
+    ],
+    "output_contains": [
+      "Reported span:     metadata unavailable",
+      "SYN-OFF-0004"
+    ]
+  }
+}
