@@ -1,0 +1,46 @@
+{
+  "description": "General Offenses: a 'how many' question is answered by one server-side count of 137, above the 50-record listing limit, without fetching any rows.",
+  "tool": "query_tempe_general_offenses",
+  "query": "How many thefts were reported in the downtown sector?",
+  "llm_replies": [
+    {
+      "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+      "result_record_count": 5
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+          "returnCountOnly": "true",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "count": 137
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "count": 137,
+    "record_count": 0,
+    "records": [],
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "detail_contains": [
+      "The source reports 137 matching record(s)."
+    ],
+    "output_contains": [
+      "Answer Mode:      count",
+      "returnCountOnly:     true (no fields, sort, or record limit sent)",
+      "City of Tempe General Offenses (Open Data) reports 137 matching records. Filter: CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'.",
+      "Provenance:       count of 137"
+    ]
+  }
+}

@@ -433,14 +433,8 @@ def build_query_request(
     """
     _check_tool_allowlists(tool)
     problems: List[str] = []
-    where = filter_where = out_fields = order_by = None
-    try:
-        filter_where, referenced = _parse_where(getattr(args, "where", None), tool.output_fields)
-        where = filter_where
-        if date_window is not None:
-            where = _with_date_predicate(tool, filter_where, referenced, date_window)
-    except QueryContractError as error:
-        problems.extend(error.problems)
+    out_fields = order_by = None
+    where, filter_where = _validated_filter(tool, args, date_window, problems)
     try:
         out_fields = normalize_out_fields(getattr(args, "out_fields", None), tool.output_fields)
     except QueryContractError as error:
@@ -471,6 +465,62 @@ def build_query_request(
         filter_where=filter_where,
         date_window=date_window,
     )
+
+
+@dataclass(frozen=True)
+class ArcGISCountRequest:
+    """
+    A validated server-side count. Build it only through build_count_request.
+
+    It sends the same filter and date predicate a listing would, and none of the
+    listing-only parameters (fields, sort, record limit), so ArcGIS counts every
+    matching record rather than the rows a listing would show.
+    """
+
+    endpoint: str
+    where: str
+    filter_where: str
+    date_window: Optional[DateWindow] = None
+
+    @property
+    def params(self) -> Dict[str, str]:
+        return {"where": self.where, "returnCountOnly": "true", "f": "pjson"}
+
+    def as_arguments(self) -> Dict[str, Any]:
+        return {"where": self.where, "return_count_only": True}
+
+
+def build_count_request(
+    tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
+) -> ArcGISCountRequest:
+    """
+    The count counterpart of build_query_request, with the same filter and date
+    validation. Listing-only arguments in args are ignored rather than checked,
+    because they are never sent.
+    """
+    _check_tool_allowlists(tool)
+    problems: List[str] = []
+    where, filter_where = _validated_filter(tool, args, date_window, problems)
+    if problems:
+        raise QueryContractError(list(dict.fromkeys(problems)))
+    return ArcGISCountRequest(
+        endpoint=tool.endpoint, where=where, filter_where=filter_where, date_window=date_window
+    )
+
+
+def _validated_filter(
+    tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow], problems: List[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """Return (full where, LLM filter alone), or add to problems and return (None, None)."""
+    try:
+        filter_where, referenced = _parse_where(getattr(args, "where", None), tool.output_fields)
+        where = filter_where
+        if date_window is not None:
+            where = _with_date_predicate(tool, filter_where, referenced, date_window)
+        return where, filter_where
+    except QueryContractError as error:
+        problems.extend(error.problems)
+        return None, None
 
 
 def _with_date_predicate(
@@ -579,7 +629,7 @@ class TransportResponse:
     payload: Any  # Parsed JSON body, or None when the body was not JSON.
 
 
-ArcGISRequest = Union[ArcGISQueryRequest, ArcGISMetadataRequest]
+ArcGISRequest = Union[ArcGISQueryRequest, ArcGISCountRequest, ArcGISMetadataRequest]
 
 
 class ArcGISTransport(Protocol):
@@ -614,6 +664,13 @@ class ArcGISResponse:
     features: List[Dict[str, Any]]
 
 
+@dataclass(frozen=True)
+class ArcGISCountResponse:
+    request: ArcGISCountRequest
+    status_code: int
+    count: int
+
+
 class ArcGISClient:
     """Dispatches ArcGIS queries; every request passes build_query_request and the run budget."""
 
@@ -632,6 +689,15 @@ class ArcGISClient:
             request=request,
             status_code=response.status_code,
             features=_project_features(features, request.out_fields),
+        )
+
+    def count(
+        self, tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
+    ) -> ArcGISCountResponse:
+        request = build_count_request(tool, args, date_window)
+        response = self._send(request)
+        return ArcGISCountResponse(
+            request=request, status_code=response.status_code, count=_count_from_response(response)
         )
 
     def fetch_metadata(self, tool: "BaseMunicipalTool") -> Dict[str, Any]:
@@ -653,6 +719,23 @@ class ArcGISClient:
 
 
 def _features_from_response(response: TransportResponse) -> List[Any]:
+    features = _query_payload(response).get("features")
+    if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
+        raise UpstreamError("ArcGIS response has no valid 'features' list")
+    return features
+
+
+def _count_from_response(response: TransportResponse) -> int:
+    count = _query_payload(response).get("count")
+    # A missing or malformed count is a source failure; reading it as 0 would
+    # report "no records" that the source never said.
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        raise UpstreamError(f"ArcGIS count response has no valid 'count' (got {count!r:.40})")
+    return count
+
+
+def _query_payload(response: TransportResponse) -> Dict[str, Any]:
+    """The JSON body of a /query response, or the error a listing or count must raise."""
     payload = response.payload
     if response.status_code == 400:
         raise ArcGISQueryError(f"ArcGIS rejected the query (HTTP 400): {_error_text(payload)}")
@@ -666,10 +749,7 @@ def _features_from_response(response: TransportResponse) -> List[Any]:
         if error.get("code") == 400:
             raise ArcGISQueryError(f"ArcGIS rejected the query: {_error_text(payload)}")
         raise UpstreamError(f"ArcGIS returned an error: {_error_text(payload)}")
-    features = payload.get("features")
-    if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
-        raise UpstreamError("ArcGIS response has no valid 'features' list")
-    return features
+    return payload
 
 
 def _error_text(payload: Any) -> str:
@@ -707,6 +787,7 @@ class BaseMunicipalTool(abc.ABC):
     time_extent_confirms_coverage may be True only when the publisher states
     that the layer's time extent is the span for which it holds every record;
     only then can a run report confirmed coverage or skip the records query.
+    record_id_field names the stable ID that answers cite for listed records.
     """
 
     name: str
@@ -718,6 +799,7 @@ class BaseMunicipalTool(abc.ABC):
     sortable_fields: FrozenSet[str]
     date_filter: Optional[Union[InstantDateFilter, SpanDateFilter]] = None
     time_extent_confirms_coverage: bool = False
+    record_id_field: Optional[str] = None
     args_schema: Type[BaseModel]
     system_prompt: str
     zero_records_hint: str
@@ -855,6 +937,7 @@ class GeneralOffensesTool(BaseMunicipalTool):
     output_fields = GENERAL_OFFENSES_OUTPUT_FIELDS
     sortable_fields = GENERAL_OFFENSES_SORTABLE_FIELDS
     date_filter = InstantDateFilter("OccurrenceDatetime")
+    record_id_field = "PrimaryKey"
     args_schema = GeneralOffensesQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1032,6 +1115,7 @@ class StreetClosuresTool(BaseMunicipalTool):
     output_fields = STREET_CLOSURES_OUTPUT_FIELDS
     sortable_fields = STREET_CLOSURES_SORTABLE_FIELDS
     date_filter = SpanDateFilter(start_field="StartDate", end_field="EndDate")
+    record_id_field = "PermitNumber"
     args_schema = StreetClosuresQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1235,6 +1319,7 @@ class RunOutcome:
     LLM_UNAVAILABLE = "llm_unavailable"
     BUDGET_EXHAUSTED = "budget_exhausted"
     UNSUPPORTED_DATE = "unsupported_date"
+    UNSUPPORTED_QUESTION = "unsupported_question"
     OUTSIDE_COVERAGE = "outside_coverage"
 
 
@@ -1249,8 +1334,148 @@ _FAILURE_OUTCOMES: Tuple[Tuple[Type[Exception], str], ...] = (
 _EXPECTED_FAILURES = tuple(error_type for error_type, _ in _FAILURE_OUTCOMES)
 
 
+class AnswerMode:
+    LIST = "list"
+    COUNT = "count"
+    GROUPED_COUNT = "grouped_count"  # Recognized only to be refused.
+
+
+_COUNT_QUESTION = re.compile(
+    r"\bhow\s+many\b|(?<!\ba\s)\b(?:total\s+)?(?:number|count)\s+of\b|^\s*count\b", re.IGNORECASE
+)
+# A count per group needs grouped statistics, which one total would misstate.
+_GROUPING_PHRASE = re.compile(
+    r"\b(?:(?:for\s+)?(?:per|each|every)(?:\s+\w+)?|breakdown|broken\s+down|grouped(?:\s+by\s+\w+)?|"
+    r"by\s+(?:month|year|week|day|hour|type|category|offense|neighborhood|area|street|zip|beat|district))\b",
+    re.IGNORECASE,
+)
+
+
+# Wording that asks for one total across groups ("in total across these neighborhoods").
+_EXPLICIT_TOTAL = re.compile(
+    r"\b(?:in\s+total|total\s+(?:number|count)|grand\s+total|combined|altogether|all\s+together|overall)\b",
+    re.IGNORECASE,
+)
+
+
+def is_count_question(question: str) -> bool:
+    """True for a clear request for one total ("how many ..."), not a count per group."""
+    return bool(_COUNT_QUESTION.search(question)) and grouped_count_phrase(question) is None
+
+
+def grouped_count_phrase(question: str) -> Optional[str]:
+    """
+    The grouping words of a count-per-group question ("per street"), or None for
+    any other question. Wording that explicitly asks for one total wins over
+    grouping words, so "how many in total across each of these" stays a count.
+    """
+    if not _COUNT_QUESTION.search(question) or _EXPLICIT_TOTAL.search(question):
+        return None
+    grouping = _GROUPING_PHRASE.search(question)
+    return grouping.group(0) if grouping else None
+
+
+def _grouped_count_message(question: str, phrase: str) -> str:
+    example = ""
+    # Dropping "per street" or "by month" leaves a total question; dropping "breakdown" may not.
+    if re.match(r"(?:for\s+)?(?:per|each|every|by|grouped)\b", phrase, re.IGNORECASE):
+        total_question = re.sub(r"\s+([?.!])", r"\1", " ".join(question.replace(phrase, " ").split()))
+        example = f", such as \"{total_question}\""
+    return (
+        f"Counts for each group ('{phrase}') are not supported. "
+        f"Ask for one total instead{example}, or ask for a listing of the records."
+    )
+
+
+def grounded_answer(
+    tool: "BaseMunicipalTool",
+    response: Union[ArcGISResponse, ArcGISCountResponse],
+    coverage: Optional[CoverageAssessment] = None,
+    broadened_from: Optional[ArcGISQueryRequest] = None,
+) -> str:
+    """
+    The answer, rendered only from the validated request and the ArcGIS response.
+
+    It quotes the layer, the filter actually sent and the date window, and cites
+    record IDs exactly as returned; nothing is inferred or filled in.
+    """
+    if isinstance(response, ArcGISCountResponse):
+        return _count_answer(tool, response, coverage)
+
+    request = response.request
+    scope = _filter_text(request.filter_where)
+    if request.date_window is not None:
+        scope += f" for {request.date_window.describe()}, Phoenix time"
+    sentences = _listing_sentences(tool, response, scope, broadened_from)
+    if coverage is not None:
+        sentences.append(_coverage_sentence(coverage))
+    return " ".join(sentences)
+
+
+def _count_answer(
+    tool: "BaseMunicipalTool", response: ArcGISCountResponse, coverage: Optional[CoverageAssessment]
+) -> str:
+    request = response.request
+    noun = "record" if response.count == 1 else "records"
+    filter_text = "none (all records)" if request.filter_where == "1 = 1" else request.filter_where
+    sentences = [f"{tool.display_name} reports {response.count} matching {noun}.", f"Filter: {filter_text}."]
+    if request.date_window is not None:
+        sentences.append(f"Dates: {request.date_window.describe()}, Phoenix time.")
+    if coverage is not None and coverage.unconfirmed_days:
+        sentences.append(f"Coverage for {coverage.unconfirmed_days} is unconfirmed, so the total may be incomplete.")
+    return " ".join(sentences)
+
+
+def _filter_text(filter_where: str) -> str:
+    return "all records (no filter)" if filter_where == "1 = 1" else f"the filter {filter_where}"
+
+
+def _listing_sentences(
+    tool: "BaseMunicipalTool",
+    response: ArcGISResponse,
+    scope: str,
+    broadened_from: Optional[ArcGISQueryRequest],
+) -> List[str]:
+    request, shown = response.request, len(response.features)
+    if broadened_from is not None:
+        sentences = [
+            f"Broader results: no records matched {_filter_text(broadened_from.filter_where)}; "
+            f"the {shown} displayed record(s) from {tool.display_name} match {scope}."
+        ]
+    elif shown:
+        sentences = [f"Displaying {shown} record(s) from {tool.display_name} matching {scope}."]
+    else:
+        return [f"{tool.display_name} returned no records matching {scope}."]
+
+    id_field = tool.record_id_field
+    if id_field is None or id_field not in request.out_fields:
+        sentences.append("Record IDs were not part of this response.")
+    else:
+        ids = [
+            str(value).strip()
+            for value in (feature["attributes"].get(id_field) for feature in response.features)
+            if value is not None and str(value).strip()
+        ]
+        if ids:
+            sentences.append(f"Record IDs ({id_field}): {', '.join(ids)}.")
+        if len(ids) < shown:
+            sentences.append(f"{shown - len(ids)} displayed record(s) have no {id_field} in the response.")
+    if shown >= request.result_record_count:
+        sentences.append(
+            f"The listing reached its limit of {request.result_record_count} record(s), so the source may hold "
+            "more matching records; ask \"how many\" for the source's total."
+        )
+    return sentences
+
+
+def _coverage_sentence(coverage: CoverageAssessment) -> str:
+    if coverage.status == CoverageStatus.CONFIRMED:
+        return "The source confirms coverage for every requested day."
+    return f"Coverage for {coverage.unconfirmed_days} is unconfirmed, so matching records may be missing for those dates."
+
+
 class _Retrieval(NamedTuple):
-    response: ArcGISResponse
+    response: Union[ArcGISResponse, ArcGISCountResponse]
     outcome: str
     detail: str
     # The original request when the records come from a broader relaxed query instead.
@@ -1262,11 +1487,12 @@ class _Run:
     """State shared by the steps of one agent run."""
 
     query: str
-    tool: "BaseMunicipalTool"
+    tool: Optional["BaseMunicipalTool"]  # None only when a question is refused before routing.
     client: ArcGISClient
     budget: RunBudget
     date_window: Optional[DateWindow] = None
     coverage: Optional[CoverageAssessment] = None
+    mode: str = AnswerMode.LIST
 
 
 def _describe_broadening(original: ArcGISQueryRequest, broader: ArcGISQueryRequest) -> List[str]:
@@ -1381,6 +1607,11 @@ class MunicipalAgent:
                 f"\n\nDATE FILTER: Records are limited to {run.date_window.describe()} (Phoenix time) "
                 f"automatically. Do not add conditions on {list(run.tool.date_filter.fields)}."
             )
+        if run.mode == AnswerMode.COUNT:
+            system_prompt += (
+                "\n\nCOUNT: The user wants a total. Only the where clause is used; ArcGIS counts every "
+                "matching record, so out_fields, order_by_fields and result_record_count are ignored."
+            )
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": run.query},
@@ -1414,12 +1645,19 @@ class MunicipalAgent:
         print("=" * 80)
         print(f"[INPUT QUERY]: \"{user_query}\"\n")
 
+        grouping = grouped_count_phrase(user_query)
+        if grouping is not None:
+            return self._refuse_grouped_count(user_query, explicit_tool_name, budget, grouping)
+
         tool = self._select_tool(user_query, explicit_tool_name, budget)
         print(f"  Target Service:   {tool.display_name}")
         print(f"  AI Model:         {self.llm.name}")
 
         run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget)
-        response: Optional[ArcGISResponse] = None
+        if is_count_question(user_query):
+            run.mode = AnswerMode.COUNT
+        print(f"  Answer Mode:      {run.mode}")
+        response: Optional[Union[ArcGISResponse, ArcGISCountResponse]] = None
         broadened_from: Optional[ArcGISQueryRequest] = None
         try:
             run.date_window = self._resolve_date_window(run)
@@ -1433,9 +1671,13 @@ class MunicipalAgent:
                 detail = self._with_coverage_note(run, outcome, detail)
         except _EXPECTED_FAILURES as failure:
             outcome, detail = _outcome_for_failure(failure), str(failure)
-        features = response.features if response is not None else []
+        features = response.features if isinstance(response, ArcGISResponse) else []
+        count = response.count if isinstance(response, ArcGISCountResponse) else None
 
-        if broadened_from is not None:
+        if count is not None:
+            print("\n[STEP 4: SERVER-SIDE COUNT]")
+            print(f"  Matching records reported by ArcGIS: {count}")
+        elif broadened_from is not None:
             print("\n[STEP 4: BROADER RESULTS — THE ORIGINAL QUERY RETURNED NO RECORDS]")
             print(f"  These records match the broader filter: {response.request.filter_where}")
             print(f"  They do not match the original filter:  {broadened_from.filter_where}")
@@ -1446,21 +1688,55 @@ class MunicipalAgent:
         elif response is not None:
             print("\n[STEP 4: RETRIEVED MUNICIPAL RECORDS]")
             tool.display_records(features)
+        answer = grounded_answer(tool, response, run.coverage, broadened_from) if response is not None else None
+        if answer is not None:
+            print("\n[ANSWER]")
+            print(f"  {answer}")
         self._print_outcome(run, response, outcome, detail)
+        return self._result(run, response, outcome, detail, broadened_from, answer)
 
+    def _refuse_grouped_count(
+        self, user_query: str, explicit_tool_name: Optional[str], budget: RunBudget, phrase: str
+    ) -> Dict[str, Any]:
+        """End a count-per-group question before routing, so it costs no LLM call or ArcGIS request."""
+        print("[STEP 1: PERCEPTION & INTENT MAPPING]")
+        # An explicit tool is reported as given; without one, no tool is chosen.
+        tool = self.registry.get(explicit_tool_name) if explicit_tool_name else None
+        if tool is not None:
+            print(f"  Explicit Tool:    {tool.name}")
+        print(f"  Answer Mode:      {AnswerMode.GROUPED_COUNT} (refused before routing)")
+        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget, mode=AnswerMode.GROUPED_COUNT)
+        outcome, detail = RunOutcome.UNSUPPORTED_QUESTION, _grouped_count_message(user_query, phrase)
+        self._print_outcome(run, None, outcome, detail)
+        return self._result(run, None, outcome, detail)
+
+    @staticmethod
+    def _result(
+        run: "_Run",
+        response: Optional[Union[ArcGISResponse, ArcGISCountResponse]],
+        outcome: str,
+        detail: str,
+        broadened_from: Optional[ArcGISQueryRequest] = None,
+        answer: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        features = response.features if isinstance(response, ArcGISResponse) else []
+        count = response.count if isinstance(response, ArcGISCountResponse) else None
         return {
-            "query": user_query,
-            "tool": tool.name,
+            "query": run.query,
+            "tool": run.tool.name if run.tool is not None else None,
             "arguments": response.request.as_arguments() if response is not None else None,
             "record_count": len(features),
             "records": [feature["attributes"] for feature in features],
             "outcome": outcome,
             "detail": detail,
-            "llm_calls": budget.llm_calls,
-            "arcgis_requests": budget.arcgis_requests,
+            "llm_calls": run.budget.llm_calls,
+            "arcgis_requests": run.budget.arcgis_requests,
             "broadened_from": broadened_from.as_arguments() if broadened_from is not None else None,
             "date_window": run.date_window.as_dict() if run.date_window is not None else None,
             "coverage": run.coverage.as_dict() if run.coverage is not None else None,
+            "mode": run.mode,
+            "count": count,  # The source's count; record_count is only the rows listed.
+            "answer": answer,
         }
 
     def _select_tool(
@@ -1515,7 +1791,13 @@ class MunicipalAgent:
         if run.coverage is None or outcome not in (RunOutcome.SUCCESS, RunOutcome.NO_RESULTS):
             return detail
         note = detail
-        if outcome == RunOutcome.NO_RESULTS and run.coverage.unconfirmed_days:
+        if run.mode == AnswerMode.COUNT and outcome == RunOutcome.SUCCESS and run.coverage.unconfirmed_days:
+            # An exact count of what the feed holds says nothing about records it lacks.
+            note += (
+                f" Coverage for {run.coverage.unconfirmed_days} is unconfirmed, "
+                "so the true number for those dates may be higher."
+            )
+        elif outcome == RunOutcome.NO_RESULTS and run.coverage.unconfirmed_days:
             note += (
                 f" Coverage for {run.coverage.unconfirmed_days} is unconfirmed, "
                 "so this does not show that no such records exist."
@@ -1530,6 +1812,12 @@ class MunicipalAgent:
         except ArcGISQueryError as server_rejection:
             response = self._dispatch_repair(run, server_rejection)
 
+        if isinstance(response, ArcGISCountResponse):
+            # Zero is a valid count, so a count is never broadened.
+            scope = f" for {run.date_window.describe()}" if run.date_window is not None else ""
+            return _Retrieval(
+                response, RunOutcome.SUCCESS, f"The source reports {response.count} matching record(s){scope}."
+            )
         if response.features:
             return _Retrieval(response, RunOutcome.SUCCESS, f"Retrieved {len(response.features)} record(s).")
         return self._relax_zero_results(run, response)
@@ -1600,7 +1888,9 @@ class MunicipalAgent:
             return "No matching records were found"
         return "The feed returned no matching records"
 
-    def _dispatch(self, run: "_Run", args: BaseModel) -> ArcGISResponse:
+    def _dispatch(self, run: "_Run", args: BaseModel) -> Union[ArcGISResponse, ArcGISCountResponse]:
+        if run.mode == AnswerMode.COUNT:
+            return self._dispatch_count(run, args)
         response = run.client.fetch(run.tool, args, run.date_window)
         request = response.request
         print("\n[STEP 3: VALIDATED TOOL EXECUTION]")
@@ -1614,6 +1904,17 @@ class MunicipalAgent:
         return response
 
     @staticmethod
+    def _dispatch_count(run: "_Run", args: BaseModel) -> ArcGISCountResponse:
+        response = run.client.count(run.tool, args, run.date_window)
+        print("\n[STEP 3: VALIDATED COUNT EXECUTION]")
+        print(f"  Endpoint:            {response.request.endpoint}")
+        print(f"  where:               {response.request.where}")
+        print("  returnCountOnly:     true (no fields, sort, or record limit sent)")
+        print(f"  HTTP Status:         {response.status_code}")
+        print(f"  Count Reported:      {response.count}")
+        return response
+
+    @staticmethod
     def _guardrail_feedback(tool: BaseMunicipalTool, rejection: QueryContractError) -> str:
         return (
             f"The query was rejected before dispatch: {rejection}. "
@@ -1622,7 +1923,9 @@ class MunicipalAgent:
         )
 
     @staticmethod
-    def _print_outcome(run: "_Run", response: Optional[ArcGISResponse], outcome: str, detail: str) -> None:
+    def _print_outcome(
+        run: "_Run", response: Optional[Union[ArcGISResponse, ArcGISCountResponse]], outcome: str, detail: str
+    ) -> None:
         print("\n[RUN OUTCOME]")
         print(f"  Outcome:          {outcome}")
         print(f"  Detail:           {detail}")
@@ -1632,7 +1935,12 @@ class MunicipalAgent:
             print(f"  Coverage:         {run.coverage.status}")
         print(f"  LLM calls:        {run.budget.llm_calls} of {run.budget.max_llm_calls}")
         print(f"  ArcGIS requests:  {run.budget.arcgis_requests} of {run.budget.max_arcgis_requests}")
-        if response is not None:
+        if isinstance(response, ArcGISCountResponse):
+            print(
+                f"  Provenance:       count of {response.count} from {run.tool.endpoint} "
+                f"(HTTP {response.status_code}, returnCountOnly)."
+            )
+        elif response is not None:
             print(
                 f"  Provenance:       {len(response.features)} record(s) from {run.tool.endpoint} "
                 f"(HTTP {response.status_code}), limited to the requested fields."

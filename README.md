@@ -13,8 +13,9 @@ Modern municipal open-data portals are partitioned across disparate services wit
 - **Dynamic Intent Routing**: Autonomously classifies user inquiries and selects the matching municipal dataset from an extensible Tool Registry.
 - **Query Contract Guardrails**: Every ArcGIS query — the initial extraction, the guardrail correction, the repair after a query error, and the zero-result relaxation — passes one validation boundary before dispatch. It checks the filter against a supported grammar, every output and sort field against per-tool allowlists, and the record count. `Latitude`, `Longitude`, `XCoordinate`, and `YCoordinate` are never requested or returned.
 - **Bounded Error Recovery**: At most one guardrail correction, one repair after a query error, and one zero-result relaxation, all within a shared per-run budget of LLM calls, ArcGIS requests, and a deadline for starting requests (see [Run Budget](#run-budget)). Upstream failures (5xx and other non-400 HTTP errors, network errors, malformed responses) end the run without an LLM repair.
-- **Reported Outcomes**: Every run reports what happened (`success`, `no_results`, `query_rejected`, `query_failed`, `upstream_error`, `llm_unavailable`, `budget_exhausted`, `unsupported_date`, or `outside_coverage`) together with its LLM and ArcGIS call counts.
+- **Reported Outcomes**: Every run reports what happened (`success`, `no_results`, `query_rejected`, `query_failed`, `upstream_error`, `llm_unavailable`, `budget_exhausted`, `unsupported_date`, `unsupported_question`, or `outside_coverage`) together with its LLM and ArcGIS call counts.
 - **Dates and Source Coverage**: "today", "this weekend", and explicit date ranges become validated date predicates in Phoenix time, and dated answers say whether coverage for the requested days is confirmed (see [Dates and Coverage](#dates-and-coverage)).
+- **Exact Counts and Grounded Answers**: "How many …" questions get the source's own server-side count instead of a listing, and every answer is rendered from the validated request and the ArcGIS response, citing the layer, filter, dates, and returned record IDs, with no extra LLM call (see [Counts and Answers](#counts-and-answers)).
 - **Zero-Authentication Public REST Connectivity**: Fetches authentic feature attributes directly from official City of Tempe ArcGIS FeatureServers.
 
 ---
@@ -129,7 +130,7 @@ python3 run_municipal_agent.py --query "Is University Dr closed for construction
 python3 run_municipal_agent.py --query "Show active work on Mill Ave" --tool query_tempe_street_closures
 ```
 
-Each run ends with a `[RUN OUTCOME]` section. When the original query returns no records and the relaxed query finds some, the output says so, lists each changed argument (for example `where: old -> new`), and labels the records as broader results. The CLI exits with `0` for `success` or `no_results`, `1` for any other outcome (including `outside_coverage` and `unsupported_date`), and `2` when the LLM is not configured.
+Each run prints an `[ANSWER]` section when ArcGIS answered, then a `[RUN OUTCOME]` section. When the original query returns no records and the relaxed query finds some, the output says so, lists each changed argument (for example `where: old -> new`), and labels the records as broader results. The CLI exits with `0` for `success` or `no_results`, `1` for any other outcome (including `outside_coverage`, `unsupported_date`, and `unsupported_question`), and `2` when the LLM is not configured.
 
 ### Query Contract
 
@@ -184,6 +185,42 @@ For a dated question the agent first requests the layer's metadata (`<layer>?f=j
 
 A reported span that ends before the requested dates is still `unconfirmed`: the records query runs, and the summary notes that the reported span does not include those dates. Neither live Tempe layer is time-enabled today, so live dated questions report coverage as `unconfirmed`.
 
+### Counts and Answers
+
+A clear request for one total ("how many …", "the number of …", "count …") runs in **count mode**; every other question keeps the listing behavior.
+
+A count for each group ("How many closures per street?", "How many closures on each street?", "How many offenses by month?", "… grouped by beat") is not supported, because one total would misstate it. The run ends as `unsupported_question` before routing, so it makes no LLM call and no ArcGIS request, and suggests a total count or a listing instead, for example: `Counts for each group ('per street') are not supported. Ask for one total instead, such as "How many closures?", or ask for a listing of the records.` Without `--tool`, the result's `tool` is `null` because no tool was chosen. Grouping words in a listing ("Show closures on each of these streets") do not trigger this, and neither do questions that explicitly ask for one total ("How many thefts in total across these neighborhoods?", "the combined number of …", "overall"). Detection is rule-based; wording that is neither clearly grouped nor clearly a single total is counted as one total.
+
+A count sends ArcGIS one `returnCountOnly=true` request built by `build_count_request`. It carries the same validated filter and date predicate a listing would use, passes the same validation boundary, and shares the run budget, guardrail correction, and repair. Listing-only parameters (`outFields`, `orderByFields`, `resultRecordCount`) are not sent, so the count covers every matching record rather than the 50-row listing limit. Then:
+
+- **Result fields:** the count is in `count` (with `mode: "count"`); `record_count` and `records` still describe listed rows only, so for a count they are `0` and `[]`. Listings report `mode: "list"` and `count: null`. The rendered text is in `answer`. All earlier result keys are unchanged.
+- **Zero:** a count of `0` is a valid answer (`success`) and is never broadened.
+- **Missing or malformed count** (absent, a string, negative, a boolean): `upstream_error`, never `0`.
+- **Coverage:** an exact count says how many records the feed holds for the filter, not that the feed is complete. With `partial` or `unconfirmed` coverage, the answer says the total may be incomplete for the unconfirmed days.
+
+The `[ANSWER]` text is rendered only from the validated request and the ArcGIS response, without another LLM call. A count answer states the count, the source layer, the applied filter and dates, and a coverage caveat when one applies; ArcGIS parameter names such as `returnCountOnly` stay in the diagnostic `[STEP 3]` output. A listing answer names the source layer, the filter that was sent, and the date window, states how many records are displayed, and cites the record IDs returned (`PrimaryKey` for General Offenses, `PermitNumber` for Street Closures). Records without an ID are counted as such rather than given one. A listing that fills its record limit says the source may hold more and suggests asking "how many" for the source's total, which is not called exact because coverage may be unconfirmed. Broader results name the original filter that returned nothing.
+
+Count example (offline, `python3 replay_scenarios.py --show closures_count_weekend_unconfirmed`):
+
+```text
+[STEP 3: VALIDATED COUNT EXECUTION]
+  Endpoint:            https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query
+  where:               (StreetLocation LIKE '%UNIVERSITY%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)
+  returnCountOnly:     true (no fields, sort, or record limit sent)
+  HTTP Status:         200
+  Count Reported:      12
+
+[ANSWER]
+  City of Tempe Active Street Closures & Barricades reports 12 matching records. Filter: StreetLocation LIKE '%UNIVERSITY%'. Dates: this weekend (2026-12-19 to 2026-12-20), Phoenix time. Coverage for 2026-12-19 to 2026-12-20 is unconfirmed, so the total may be incomplete.
+```
+
+Listing example (offline, `python3 replay_scenarios.py --show offenses_success`):
+
+```text
+[ANSWER]
+  Displaying 2 record(s) from City of Tempe General Offenses (Open Data) matching the filter CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'. Record IDs (PrimaryKey): SYN-OFF-0001, SYN-OFF-0002. The listing reached its limit of 2 record(s), so the source may hold more matching records; ask "how many" for the source's total.
+```
+
 ### Run Budget
 
 Each run shares one budget: 5 LLM calls, 4 ArcGIS requests, and a 120-second deadline. The routing call counts too, and so does the coverage metadata request for dated questions.
@@ -218,8 +255,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 256 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 257 passed, 4 skipped (as in CI)
+pytest -v                               # 326 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 327 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -250,6 +287,11 @@ It prints one `PASS`/`FAIL` line per scenario (outcome, call counts, and a diges
 | `offenses_partial_coverage.json` | General Offenses | An explicit range only partly inside confirmed coverage: covered and unconfirmed days are named |
 | `offenses_coverage_metadata_unavailable.json` | General Offenses | The metadata request returns HTTP 503: coverage is unconfirmed and the dated query still runs |
 | `closures_today_edit_time_only.json` | Street Closures | Metadata with a recent edit but no time extent: the feed returned no matching records, and coverage is unconfirmed |
+| `offenses_count_above_50.json` | General Offenses | "How many …" is answered by one `returnCountOnly` request reporting 137, above the 50-record listing limit, with no listing fetched |
+| `closures_count_zero_no_relaxation.json` | Street Closures | The source counts 0; the run reports it as the answer and sends no relaxed query |
+| `offenses_count_malformed.json` | General Offenses | The count arrives as a string: `upstream_error`, never read as 0 |
+| `closures_count_weekend_unconfirmed.json` | Street Closures | A dated count for this weekend with unconfirmed coverage: the count keeps the weekend predicate, and the answer says the total may be incomplete |
+| `closures_grouped_count_unsupported.json` | Street Closures | "How many closures per street this weekend?" ends as `unsupported_question` with no LLM call and no ArcGIS request, and suggests a total count or a listing (`test_counts_and_answers.py` covers the same refusal without `--tool`, before routing) |
 
 A request matches a fixture entry only if the endpoint and every parameter value match (`where`, `orderByFields`, `outFields`, and the rest); parameter order does not matter. Identical requests receive their recorded responses in order. An unexpected request, an unused fixture response, or an unused scripted LLM reply fails the scenario; there is no network fallback. Fixtures are synthetic (record IDs start with `SYN-`) and hold no credentials, headers, prompts, or live municipal records; `test_replay.py` enforces this.
 
@@ -282,6 +324,7 @@ Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combi
 ├── replay_scenarios.py         # Replay transport, fixture loader, and replay runner
 ├── test_replay.py              # Replay scenarios, matching rules, fixture hygiene, network guard
 ├── test_dates_and_coverage.py  # Date parsing and boundaries, date predicates, coverage, dated runs
+├── test_counts_and_answers.py  # Count detection, count requests and runs, grounded answers
 ├── network_guard.py            # In-process block on outbound network access
 ├── conftest.py                 # Enables the guard when TEMPESENSE_BLOCK_NETWORK=1
 ├── fixtures/replay/            # Synthetic replay scenarios (JSON)
@@ -302,7 +345,7 @@ Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combi
 The architecture uses an open Tool Registry pattern, making it straightforward to onboard additional City of Tempe datasets (e.g., Code Compliance, Landfill Diversion):
 
 1. **Define Schema & Args**: Subclass `pydantic.BaseModel` with typed query parameters (`where`, `out_fields`, `result_record_count`, `order_by_fields`).
-2. **Implement Tool**: Subclass `BaseMunicipalTool` and define `name`, `endpoint`, `valid_schema_fields`, `output_fields` (allowlist for projections and filters), `sortable_fields`, `system_prompt`, `zero_records_hint`, and `display_records`. Neither allowlist may include `Latitude`, `Longitude`, `XCoordinate`, or `YCoordinate`.
+2. **Implement Tool**: Subclass `BaseMunicipalTool` and define `name`, `endpoint`, `valid_schema_fields`, `output_fields` (allowlist for projections and filters), `sortable_fields`, `record_id_field` (the stable ID answers cite), `system_prompt`, `zero_records_hint`, and `display_records`. Neither allowlist may include `Latitude`, `Longitude`, `XCoordinate`, or `YCoordinate`.
 3. **Register**: Add the tool to the registry:
    ```python
    registry.register(YourNewMunicipalTool())

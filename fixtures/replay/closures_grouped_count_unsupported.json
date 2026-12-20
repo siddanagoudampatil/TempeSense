@@ -1,0 +1,23 @@
+{
+  "description": "Street Closures: a dated count per street is refused as unsupported before any date, metadata, extraction or records request; the message offers a total count or a listing.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_street_closures",
+  "query": "How many closures per street this weekend?",
+  "llm_replies": [],
+  "exchanges": [],
+  "expected": {
+    "outcome": "unsupported_question",
+    "count": null,
+    "record_count": 0,
+    "llm_calls": 0,
+    "arcgis_requests": 0,
+    "detail_contains": [
+      "Counts for each group ('per street') are not supported.",
+      "Ask for one total instead, such as \"How many closures this weekend?\", or ask for a listing of the records."
+    ],
+    "output_contains": [
+      "Answer Mode:      grouped_count",
+      "AGENT RUN FINISHED: unsupported_question"
+    ]
+  }
+}

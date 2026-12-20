@@ -1,0 +1,64 @@
+{
+  "description": "Street Closures: a dated count for this weekend. The layer reports a time span that includes the weekend but does not confirm coverage, so the exact count of 12 is reported as the feed's count, which may be lower than the true number.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_street_closures",
+  "query": "How many closures are on University Drive this weekend?",
+  "llm_replies": [
+    {
+      "where": "StreetLocation LIKE '%UNIVERSITY%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "timeInfo": {
+            "timeExtent": [
+              1735714800000,
+              1801378800000
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "(StreetLocation LIKE '%UNIVERSITY%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+          "returnCountOnly": "true",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "count": 12
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "count": 12,
+    "record_count": 0,
+    "coverage_status": "unconfirmed",
+    "llm_calls": 1,
+    "arcgis_requests": 2,
+    "detail_contains": [
+      "The source reports 12 matching record(s) for this weekend (2026-12-19 to 2026-12-20).",
+      "Coverage for 2026-12-19 to 2026-12-20 is unconfirmed, so the true number for those dates may be higher."
+    ],
+    "output_contains": [
+      "City of Tempe Active Street Closures & Barricades reports 12 matching records. Filter: StreetLocation LIKE '%UNIVERSITY%'. Dates: this weekend (2026-12-19 to 2026-12-20), Phoenix time. Coverage for 2026-12-19 to 2026-12-20 is unconfirmed, so the total may be incomplete.",
+      "AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)"
+    ]
+  }
+}

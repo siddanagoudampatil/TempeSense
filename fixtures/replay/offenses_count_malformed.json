@@ -1,0 +1,41 @@
+{
+  "description": "General Offenses: the count response carries a string instead of an integer count, which is an upstream error and never read as zero.",
+  "tool": "query_tempe_general_offenses",
+  "query": "How many thefts were reported in the downtown sector?",
+  "llm_replies": [
+    {
+      "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+        "params": {
+          "where": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+          "returnCountOnly": "true",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "count": "137"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "upstream_error",
+    "count": null,
+    "record_count": 0,
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "detail_contains": [
+      "ArcGIS count response has no valid 'count' (got '137')"
+    ],
+    "output_contains": [
+      "AGENT RUN FINISHED: upstream_error"
+    ]
+  }
+}

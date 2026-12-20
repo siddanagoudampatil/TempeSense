@@ -1,0 +1,42 @@
+{
+  "description": "Street Closures: the source counts 0 matching closures; zero is a valid answer, so no relaxation or second query follows.",
+  "tool": "query_tempe_street_closures",
+  "query": "How many closures are there on Example Rd?",
+  "llm_replies": [
+    {
+      "where": "StreetLocation LIKE '%EXAMPLE%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%EXAMPLE%'",
+          "returnCountOnly": "true",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "count": 0
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "count": 0,
+    "record_count": 0,
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "detail_contains": [
+      "The source reports 0 matching record(s)."
+    ],
+    "output_contains": [
+      "Matching records reported by ArcGIS: 0",
+      "City of Tempe Active Street Closures & Barricades reports 0 matching records. Filter: StreetLocation LIKE '%EXAMPLE%'."
+    ]
+  }
+}

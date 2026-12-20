@@ -154,7 +154,7 @@ def check_expectations(replayed: ReplayResult) -> List[str]:
     """Compare a replay with its fixture's "expected" block; return the differences."""
     expected, result = replayed.scenario.expected, replayed.result
     problems = []
-    for key in ("outcome", "tool", "record_count", "llm_calls", "arcgis_requests", "records"):
+    for key in ("outcome", "tool", "record_count", "count", "llm_calls", "arcgis_requests", "records"):
         if key in expected and result[key] != expected[key]:
             problems.append(f"{key}: expected {expected[key]!r}, got {result[key]!r}")
     if "coverage_status" in expected:

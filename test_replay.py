@@ -50,6 +50,19 @@ def test_fixtures_cover_both_tools_and_the_required_outcomes():
     assert any(r["outcome"] == "upstream_error" for r in results)
     assert any(r["outcome"] == "outside_coverage" for r in results)
     assert {r["coverage"]["status"] for r in results if r["coverage"]} == {"confirmed", "partial", "outside", "unconfirmed"}
+    counts = [r for r in results if r["mode"] == "count"]
+    assert {r["count"] for r in counts if r["outcome"] == "success"} >= {0}
+    assert any(r["count"] > 50 for r in counts if r["count"] is not None)
+    assert any(r["count"] is None and r["outcome"] == "upstream_error" for r in counts)
+
+
+def test_listing_answer_labels_displayed_rows_and_cites_their_ids():
+    replayed = replay(next(s for s in SCENARIOS if s.name == "offenses_success"))
+    answer = replayed.result["answer"]
+    assert answer.startswith("Displaying 2 record(s) from City of Tempe General Offenses (Open Data)")
+    assert "Record IDs (PrimaryKey): SYN-OFF-0001, SYN-OFF-0002." in answer
+    assert [r["PrimaryKey"] for r in replayed.result["records"]] == ["SYN-OFF-0001", "SYN-OFF-0002"]
+    assert "[ANSWER]\n  " + answer in replayed.output
 
 
 def test_replay_results_are_identical_across_runs():
