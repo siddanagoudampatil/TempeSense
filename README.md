@@ -90,9 +90,19 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Environment Configuration
+### 3. Try It Without Credentials
 
-Copy the example environment file and configure your LLM provider:
+Everything below runs offline, with no API key, LLM, or network access:
+
+```bash
+python3 demo_offline.py                    # outcomes and call counts for three scripted runs
+python3 -m evaluation replay               # re-score the saved evaluation offline
+TEMPESENSE_BLOCK_NETWORK=1 pytest -q       # full offline suite
+```
+
+### 4. Environment Configuration (Live Queries)
+
+A model key is only needed to ask live questions or to evaluate a real model. Copy the example environment file and configure your LLM provider:
 
 ```bash
 cp .env.example .env
@@ -187,11 +197,11 @@ A reported span that ends before the requested dates is still `unconfirmed`: the
 
 ### Counts and Answers
 
-A clear request for one total ("how many …", "the number of …", "count …") runs in **count mode**; every other question keeps the listing behavior.
+A clear request for one total ("how many …", "the number of …", "count …", "give me a count of …", "tally …", "the crime total for …") runs in **count mode**; every other question keeps the listing behavior. "A number of thefts" (meaning several) and "a total closure" (a full road closure) stay listings.
 
-A count for each group ("How many closures per street?", "How many closures on each street?", "How many offenses by month?", "… grouped by beat") is not supported, because one total would misstate it. The run ends as `unsupported_question` before routing, so it makes no LLM call and no ArcGIS request, and suggests a total count or a listing instead, for example: `Counts for each group ('per street') are not supported. Ask for one total instead, such as "How many closures?", or ask for a listing of the records.` Without `--tool`, the result's `tool` is `null` because no tool was chosen. Grouping words in a listing ("Show closures on each of these streets") do not trigger this, and neither do questions that explicitly ask for one total ("How many thefts in total across these neighborhoods?", "the combined number of …", "overall"). Detection is rule-based; wording that is neither clearly grouped nor clearly a single total is counted as one total.
+A count for each group ("How many closures per street?", "How many closures on each street?", "How many offenses by month?", "… grouped by beat", "Break down theft counts by area") is not supported, because one total would misstate it. The run ends as `unsupported_question` before routing, so it makes no LLM call and no ArcGIS request, and suggests a total count or a listing instead, for example: `Counts for each group ('per street') are not supported. Ask for one total instead, such as "How many closures?", or ask for a listing of the records.` Without `--tool`, the result's `tool` is `null` because no tool was chosen. Grouping words in a listing ("Show closures on each of these streets") do not trigger this, and neither do questions that explicitly ask for one total ("How many thefts in total across these neighborhoods?", "the combined number of …", "overall"). Detection is rule-based; wording that is neither clearly grouped nor clearly a single total is counted as one total.
 
-A count sends ArcGIS one `returnCountOnly=true` request built by `build_count_request`. It carries the same validated filter and date predicate a listing would use, passes the same validation boundary, and shares the run budget, guardrail correction, and repair. Listing-only parameters (`outFields`, `orderByFields`, `resultRecordCount`) are not sent, so the count covers every matching record rather than the 50-row listing limit. Then:
+A count sends ArcGIS one `returnCountOnly=true` request built by `build_count_request`. It carries the same validated filter and date predicate a listing would use, passes the same validation boundary, and shares the run budget, guardrail correction, and repair. Listing-only parameters (`outFields`, `orderByFields`, `resultRecordCount`) are not sent, so the count covers every matching record rather than the 50-row listing limit. Listing-only values in the model's reply are ignored for counts rather than validated, so an out-of-range record limit does not cost a correction call. Then:
 
 - **Result fields:** the count is in `count` (with `mode: "count"`); `record_count` and `records` still describe listed rows only, so for a count they are `0` and `[]`. Listings report `mode: "list"` and `count: null`. The rendered text is in `answer`. All earlier result keys are unchanged.
 - **Zero:** a count of `0` is a valid answer (`success`) and is never broadened.
@@ -255,8 +265,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 326 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 327 passed, 4 skipped (as in CI)
+pytest -v                               # 455 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 456 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -305,9 +315,119 @@ TEMPESENSE_LIVE_TESTS=1 pytest test_baseline.py -v
 
 Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combination. `python3 test_baseline.py` still runs the baseline checks without pytest and honors `TEMPESENSE_LIVE_TESTS`.
 
+### Model Evaluation
+
+`python -m evaluation` scores the agent on two separately reported sets of hand-labeled questions: 37 development cases (`evaluation/cases.json`) and 12 paraphrases (`evaluation/paraphrases.json`). Both run against fixed synthetic ArcGIS data (`evaluation/data/`, 23 offenses and 14 closures, all `SYN-` IDs) and a fixed Phoenix clock (2026-12-16 10:00). The development cases cover:
+
+| Category | Cases | What they test |
+|---|---|---|
+| Listing | 11 | Both tools; places, areas, ZIP codes, offense and work types; paraphrases beyond the keyword rules |
+| Count | 7 | Total counts, including less common wording ("Tally up…", "crime total…") |
+| Date | 7 | Today, this weekend, explicit dates and ranges, and unsupported forms ("last week", "December 24") |
+| Grouped | 4 | Per-street, by-month and "break down … by area" counts that must be refused |
+| Ambiguous | 4 | Questions with more than one acceptable reading, each listed in `also_accept` |
+| Coverage | 4 | Reported span only, confirmed coverage that ends before the dates, partial coverage, metadata unavailable |
+
+The **paraphrase set** is a separate set of 12 questions for real-model runs: listings, counts, a dated question, an ambiguous one and a grouped count, all worded differently from the development cases. Its expected answers were fixed before any model run, and its results are reported apart from the development set. Prompts and rules should not be tuned against it. It is not blind to the CLI rules: it was written by the same author, after the count-wording fixes.
+
+Each case labels the expected tool, answer mode (`list`, `count` or `grouped_count`), the meaning of the filter and the outcome, plus dates, coverage status and answer text where they apply.
+
+**Scoring rules** (fixed in `evaluation/scoring.py` before any model run):
+
+- **Routing:** the model's routing reply named the expected tool. A keyword fallback after a failed routing call counts as wrong. Questions refused before routing are not scored.
+- **Mode:** the run's answer mode matches the label. Modes come from CLI rules, not the model.
+- **Filter agreement on synthetic data:** a filter agrees when it selects exactly the same synthetic records as the gold filter or a listed alternative, so equivalent forms such as `PostalCode = '85284'` and `PostalCode IN ('85284')` both agree. This measures agreement on the synthetic dataset, not equivalence in meaning: a filter with a different meaning agrees whenever the small dataset cannot tell the two apart. Counterexample rows keep known confusions apart. For example, SYN-OFF-1021 to 1023 make sure an offense-type filter (`OffenseCustom LIKE '%DRUG%' OR … '%MOTOR VEHICLE THEFT%'`) no longer agrees with "incidents in ZIP 85284" by coincidence. The agent's own date predicate is left out. *Initial* scores the model's first reply (a reply the query contract rejects is wrong); *final* scores the filter actually sent after any correction.
+- **Outcome:** the run's outcome matches the label.
+- **End-to-end pass:** tool, mode, final filter, outcome and every labeled detail hold: dates, coverage, answer text, the exact count, and for listings that every returned record matches and at least one is returned when any exists. Ambiguous cases pass on any accepted reading.
+
+**Commands:**
+
+```bash
+python3 -m evaluation replay                      # offline: re-score every recording in evaluation/recordings/
+python3 -m evaluation replay --show N06           # one case's full CLI output from the recording
+python3 -m evaluation run --model env --max-llm-calls 200                   # real model, development set
+python3 -m evaluation run --model env --max-llm-calls 80 --set paraphrase   # real model, paraphrase set
+python3 -m evaluation run --model oracle [--set paraphrase]                 # regenerate a label-derived recording
+```
+
+`replay` feeds each recorded LLM reply and ArcGIS response back through the real agent with the M2 replay transport, with the network blocked and no key. It fails if a run sends a request that was not recorded, leaves a recorded reply unused, or scores differently from the recording. `run --model env` stops before a case could take the total past `--max-llm-calls`, records replies and synthetic responses only (no prompts, keys or headers), and reports wall-clock latency separately from the scored results.
+
+**Results:**
+
+**Real model: `gemma4-31b-it`** on ASU Research Computing's OpenAI-compatible endpoint. Both sets were recorded on 2026-12-23 and are saved in `evaluation/recordings/model-gemma4-31b-it-*.json`, which `replay` re-scores offline. Labels were frozen before the run and were not changed for cases the model got wrong. The provider returned no errors during either run.
+
+| Model result | Development set | Paraphrase set |
+|---|---|---|
+| Routing (cases routed by the model) | 33/33 | 11/11 |
+| Mode (CLI rules) | 37/37 | 12/12 |
+| Filter agreement on synthetic data, initial reply | 28/30 | 9/11 |
+| Filter agreement on synthetic data, final | 29/30 | 8/11 |
+| Outcome | 37/37 | 11/12 |
+| End-to-end pass | **36/37** (33/34 clear, 3/3 ambiguous) | **8/12** (8/11 clear, 0/1 ambiguous) |
+| Cases handled by CLI rules alone | 4/4 | 1/1 |
+| LLM calls | 70 (1.89 per case) | 26 (2.17 per case) |
+| ArcGIS requests | 39 | 12 |
+| Latency per case (wall clock, not scored) | median 5.5 s, max 20.8 s, total 206 s | median 7.6 s, max 11.5 s, total 86 s |
+
+The paraphrase set is small and was written to be harder, so its 8/12 is not directly comparable with the development score.
+
+**Failures:**
+
+| Case | Question | What happened | Cause |
+|---|---|---|---|
+| L05 | "Have there been car break-ins downtown?" | Filtered on `OffenseCustom LIKE '%THEFT%'` instead of thefts from motor vehicles | Model: every theft, not car break-ins |
+| P01 | "Has anyone had their car broken into near Rural Road lately?" | Same confusion: `… OffenseCustom LIKE '%THEFT%'` | Model |
+| P06 | "Count up the shoplifting cases at Tempe Marketplace." | Filtered on THEFT; the category is "[23C] SHOPLIFTING", so it counted 0, not 1 | Model |
+| P03 | "Which streets have lanes blocked off for water line work?" | The corrected filter agreed, but the reply left `PermitNumber` out of `out_fields`, so the answer cited no record IDs and its records could not be checked | Model's field choice, allowed by the agent |
+| P11 | "List incidents on Mill Avenue between 2026-12-14 and 2026-12-16." | The corrected reply asked for more than 50 records; the run ended `query_rejected` | Model, after one correction |
+
+**Agent findings from this run** (not fixed in M5):
+
+- `out_fields` given as a JSON list instead of a comma-separated string is rejected and costs a correction call (P03, P11).
+- The model chooses `out_fields`, so it can drop the record ID field, and the answer then cannot cite IDs (P03).
+
+An earlier run with `gemini-3.1-flash-lite` was affected by provider 503s, 429 rate limits and timeouts. It also exposed a defect: count questions were corrected when the model added a listing-only `result_record_count` above 50. That is now fixed (listing-only arguments are ignored for counts), so the Gemini recordings no longer replay and were replaced by this run.
+
+**Oracle recordings, kept separate from the model results** (`evaluation/recordings/oracle.json`, `oracle-paraphrase.json`): replies taken from the labels themselves. They check that labels, synthetic data, CLI rules and scorer agree. They are **not** a model measurement, and their scores say nothing about model accuracy.
+
+| Oracle check | Development set | Paraphrase set |
+|---|---|---|
+| Routing (cases routed by the model) | 33/33 | 11/11 |
+| Mode (CLI rules) | 37/37 | 12/12 |
+| Filter agreement on synthetic data, initial and final | 30/30 | 11/11 |
+| Outcome | 37/37 | 12/12 |
+| End-to-end pass | 37/37 (34/34 clear, 3/3 ambiguous) | 12/12 (11/11 clear, 1/1 ambiguous) |
+| Cases handled by CLI rules alone | 4/4 (grouped refusals) | 1/1 |
+| LLM calls / ArcGIS requests | 63 / 39 | 22 / 13 |
+
+### Live-Data Drift Check
+
+`drift_check.py` reads the public metadata of both Tempe layers and compares it with `contracts/arcgis_layers.json`: the name and type of every field a tool outputs, sorts or filters by date, plus the capabilities TempeSense relies on (`Query`, JSON responses, advanced queries with `orderByFields`, a `maxRecordCount` of at least 50, and UTC date fields).
+
+```bash
+python3 drift_check.py                   # exit 0 no drift, 1 drift, 2 a layer temporarily unavailable
+python3 drift_check.py --print-contract  # print a candidate contract from live metadata; never writes it
+```
+
+- **Drift (exit 1):** a missing field, a changed type, a lost capability, a changed time zone, or a layer that is gone or no longer public (HTTP 404, ArcGIS error 400/498/499). Each line says what changed and what it breaks.
+- **Unavailable (exit 2):** a 5xx, timeout, network error or malformed body after one retry. The contract is not checked for that layer and the result is a warning, not a failure.
+- The contract is never rewritten. After reviewing drift, update the tools and the contract together.
+
+`.github/workflows/drift.yml` runs it daily (13:17 UTC) and on manual dispatch. It is separate from offline CI: drift fails that workflow only, and an unavailable layer only warns. `test_drift_check.py` covers the comparison offline with matching metadata, missing and changed fields, lost capabilities, and unavailable or gone layers.
+
 ### Continuous Integration
 
-`.github/workflows/ci.yml` runs on pushes to `main` and pull requests targeting `main`, on Python 3.10 and 3.12. After installing `requirements.txt`, it runs the offline suite with `TEMPESENSE_BLOCK_NETWORK=1`, then runs `replay_scenarios.py` twice and fails if the two outputs differ. CI needs no credentials, and live checks never run there.
+`.github/workflows/ci.yml` runs on pushes to `main` and pull requests targeting `main`, on Python 3.10 and 3.12. After installing `requirements.txt`, it runs the offline suite with `TEMPESENSE_BLOCK_NETWORK=1`, then runs `replay_scenarios.py` twice and `python -m evaluation replay` twice, and fails if either pair of outputs differs or a replay fails. CI needs no credentials, and live checks and the drift check never run there.
+
+### Limitations
+
+- **One model, one run per set.** The model results come from a single run of `gemma4-31b-it` per set: small samples (37 and 12 cases), not a stable accuracy estimate.
+- **Model-chosen output fields.** A list-valued `out_fields` costs a correction call, and the model can leave out the record ID field, so an answer may cite no IDs.
+- **Rule-based modes.** Count and grouped-count detection use fixed wording rules. Wording outside them is answered as a listing, or as one total when the grouping is unclear.
+- **Filter agreement is not meaning.** A filter that selects the same synthetic records as the gold filter agrees even if it means something different. Counterexample rows rule out known confusions, not every possible one.
+- **Synthetic evaluation data.** Scores show how the agent handles the labeled questions against small synthetic tables, not how well it answers against the full live data.
+- **Coverage is rarely confirmed.** Neither Tempe layer publishes an explicit coverage statement, so dated answers from live data carry an "unconfirmed" caveat.
+- **The deadline is not a hard ceiling.** One in-flight HTTP call can run past the 120-second budget.
 
 ---
 
@@ -328,7 +448,21 @@ Do not combine this with `TEMPESENSE_BLOCK_NETWORK=1`; pytest refuses that combi
 ├── network_guard.py            # In-process block on outbound network access
 ├── conftest.py                 # Enables the guard when TEMPESENSE_BLOCK_NETWORK=1
 ├── fixtures/replay/            # Synthetic replay scenarios (JSON)
+├── evaluation/                 # Model evaluation: `python -m evaluation run|replay`
+│   ├── cases.json              # 37 hand-labeled development questions and expected behavior
+│   ├── paraphrases.json        # 12 separately reported paraphrases for real-model runs
+│   ├── scoring.py              # Scoring rules and the deterministic report
+│   ├── harness.py              # Runs, records and replays cases through the real agent
+│   ├── synthetic.py            # Synthetic ArcGIS server over evaluation/data/
+│   ├── where_eval.py           # Evaluates validated filters against synthetic records
+│   ├── data/                   # Synthetic offenses and closures (JSON)
+│   └── recordings/             # Saved runs that `replay` re-scores offline
+├── test_evaluation.py          # Labels, filter evaluator, scoring rules, replay determinism
+├── drift_check.py              # Compares live layer metadata with the stored contract
+├── contracts/arcgis_layers.json# Fields and capabilities TempeSense relies on
+├── test_drift_check.py         # Offline drift comparison and failure classification
 ├── .github/workflows/ci.yml    # Offline CI on Python 3.10 and 3.12
+├── .github/workflows/drift.yml # Daily and manual live-data drift check
 ├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest)
 ├── .env.example                # LLM configuration template
 ├── README.md                   # Developer-first overview and run instructions

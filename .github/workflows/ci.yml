@@ -40,3 +40,11 @@ jobs:
           python replay_scenarios.py | tee replay-first.txt
           python replay_scenarios.py > replay-second.txt
           diff replay-first.txt replay-second.txt
+
+      # Re-scores the committed evaluation recordings offline (no key, network
+      # blocked inside the replay) and fails if scores differ from the recording.
+      - name: Evaluation replay (run twice, results must match)
+        run: |
+          python -m evaluation replay | tee evaluation-first.txt
+          python -m evaluation replay > evaluation-second.txt
+          diff evaluation-first.txt evaluation-second.txt

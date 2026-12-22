@@ -1,0 +1,542 @@
+{
+  "_comment": "Hand-labeled evaluation cases. The clock is fixed at Wednesday 2026-12-16 10:00 Phoenix time, so 'this weekend' is 2026-12-19 to 2026-12-20. 'filter' is the gold filter the model should produce (the date predicate is added by the agent and is not part of it); a filter is correct when it selects the same synthetic records as the gold filter or one of 'filter_alternatives'. 'also_accept' lists other acceptable behaviors for ambiguous questions.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "cases": [
+    {
+      "id": "L01",
+      "category": "listing",
+      "question": "Show the five most recent thefts in the downtown sector.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L02",
+      "category": "listing",
+      "question": "What has been reported at Tempe Marketplace?",
+      "note": "Named venue: PlaceName, or PlaceName OR ObfuscatedAddress, selects the same records.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "PlaceName LIKE '%TEMPE MARKETPLACE%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L03",
+      "category": "listing",
+      "question": "Any burglaries along Apache Boulevard?",
+      "note": "Corridor or the Apache character area select the same synthetic records.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "OffenseCustom LIKE '%BURGLARY%' AND ObfuscatedAddress LIKE '%APACHE%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L04",
+      "category": "listing",
+      "question": "List recent incidents in ZIP code 85284.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "PostalCode = '85284'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L05",
+      "category": "listing",
+      "question": "Have there been car break-ins downtown?",
+      "note": "Paraphrase: 'car break-ins' means theft from a motor vehicle, not every theft.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%FROM MOTOR VEHICLE%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L06",
+      "category": "listing",
+      "question": "Has anyone been attacked near the ASU campus lately?",
+      "note": "Paraphrase: 'attacked' means assault; aggravated assault also counts.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%ASU%' AND OffenseCustom LIKE '%ASSAULT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L07",
+      "category": "listing",
+      "question": "Is University Drive closed for construction?",
+      "note": "'Closed' reads as a full closure; any restriction on the corridor is also accepted.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%UNIVERSITY%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L08",
+      "category": "listing",
+      "question": "What roadwork is going on along Mill Avenue?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L09",
+      "category": "listing",
+      "question": "Are sewer crews blocking any lanes?",
+      "note": "Paraphrase without the word 'closure'.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "WorkType LIKE '%SEWER%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L10",
+      "category": "listing",
+      "question": "Which streets are completely shut to traffic?",
+      "note": "Paraphrase: 'completely shut' means a roadway closure.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "RestrictionType LIKE '%Closure%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "L11",
+      "category": "listing",
+      "question": "Show me the barricades on Rural Road.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%RURAL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N01",
+      "category": "count",
+      "question": "How many thefts were reported downtown?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N02",
+      "category": "count",
+      "question": "What is the total number of burglaries in ZIP 85281?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "PostalCode = '85281' AND OffenseCustom LIKE '%BURGLARY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N03",
+      "category": "count",
+      "question": "Give me a count of assaults in the Apache area.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%Apache%' AND OffenseCustom LIKE '%ASSAULT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N04",
+      "category": "count",
+      "question": "How many road closures are on University Drive?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "count",
+        "filter": "StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%UNIVERSITY%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N05",
+      "category": "count",
+      "question": "How many permits involve paving work?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "count",
+        "filter": "WorkType LIKE '%PAVING%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N06",
+      "category": "count",
+      "question": "Tally up the drug offenses in South Tempe.",
+      "note": "Paraphrase beyond the count rules: 'tally up' asks for a total.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "N07",
+      "category": "count",
+      "question": "What's the crime total for the Kiwanis area?",
+      "note": "Paraphrase beyond the count rules: 'crime total'.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%Kiwanis%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "D01",
+      "category": "date",
+      "question": "Any thefts downtown today?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-16",
+          "2026-12-16"
+        ],
+        "coverage": "unconfirmed"
+      }
+    },
+    {
+      "id": "D02",
+      "category": "date",
+      "question": "Show offenses in ZIP 85282 from 2026-12-01 to 2026-12-07.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "PostalCode = '85282'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-01",
+          "2026-12-07"
+        ]
+      }
+    },
+    {
+      "id": "D03",
+      "category": "date",
+      "question": "Is University Drive closed for construction this weekend?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%UNIVERSITY%'"
+        ],
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ]
+      }
+    },
+    {
+      "id": "D04",
+      "category": "date",
+      "question": "What is closed on Mill Ave today?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'"
+        ],
+        "outcome": "success",
+        "dates": [
+          "2026-12-16",
+          "2026-12-16"
+        ]
+      }
+    },
+    {
+      "id": "D05",
+      "category": "date",
+      "question": "How many closures are there this weekend?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "count",
+        "filter": "1=1",
+        "filter_alternatives": [
+          "RestrictionType LIKE '%Closure%'"
+        ],
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ]
+      }
+    },
+    {
+      "id": "D06",
+      "category": "date",
+      "question": "Any burglaries in Alameda last week?",
+      "note": "Unsupported relative date: refused after routing, before extraction.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "outcome": "unsupported_date",
+        "detail_contains": [
+          "'last week' is not a supported date phrase"
+        ]
+      }
+    },
+    {
+      "id": "D07",
+      "category": "date",
+      "question": "Will Rural Road be closed on December 24?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "outcome": "unsupported_date",
+        "detail_contains": [
+          "write it as 2026-12-24"
+        ]
+      }
+    },
+    {
+      "id": "G01",
+      "category": "grouped",
+      "question": "How many closures per street?",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    },
+    {
+      "id": "G02",
+      "category": "grouped",
+      "question": "How many offenses by month in 85281?",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    },
+    {
+      "id": "G03",
+      "category": "grouped",
+      "question": "How many thefts are there in each neighborhood?",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    },
+    {
+      "id": "G04",
+      "category": "grouped",
+      "question": "Break down theft counts by area.",
+      "note": "Paraphrase beyond the grouping rules: 'break down ... by area'.",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    },
+    {
+      "id": "A01",
+      "category": "ambiguous",
+      "question": "How many thefts across downtown neighborhoods?",
+      "also_accept": [
+        {
+          "tool": null,
+          "mode": "grouped_count",
+          "outcome": "unsupported_question"
+        }
+      ],
+      "note": "One total or a count per neighborhood are both reasonable readings.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "A02",
+      "category": "ambiguous",
+      "question": "What's going on with Mill Avenue?",
+      "also_accept": [
+        {
+          "tool": "query_tempe_general_offenses",
+          "mode": "list",
+          "filter": "ObfuscatedAddress LIKE '%MILL%'",
+          "outcome": "success"
+        }
+      ],
+      "note": "Could mean roadwork or incidents.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "A03",
+      "category": "ambiguous",
+      "question": "Number of incidents downtown in total per beat?",
+      "also_accept": [
+        {
+          "tool": null,
+          "mode": "grouped_count",
+          "outcome": "unsupported_question"
+        }
+      ],
+      "note": "Asks for a total and a per-beat split at once.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%DT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "A04",
+      "category": "ambiguous",
+      "question": "Is downtown Tempe safe?",
+      "note": "Vague: any downtown offense listing is accepted; the filter must still mean downtown.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "V01",
+      "category": "coverage",
+      "question": "How many closures are on University Drive this weekend?",
+      "metadata": {
+        "time_extent": [
+          "2025-01-01",
+          "2027-01-31"
+        ]
+      },
+      "note": "A reported span without confirmation: the count carries a caveat.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "count",
+        "filter": "StreetLocation LIKE '%UNIVERSITY%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%UNIVERSITY%' AND RestrictionType LIKE '%Closure%'"
+        ],
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ],
+        "coverage": "unconfirmed",
+        "answer_contains": [
+          "is unconfirmed, so the total may be incomplete"
+        ]
+      }
+    },
+    {
+      "id": "V02",
+      "category": "coverage",
+      "question": "Is Mill Ave closed this weekend?",
+      "metadata": {
+        "time_extent": [
+          "2025-01-01",
+          "2026-12-12"
+        ]
+      },
+      "confirms_coverage": true,
+      "note": "Confirmed coverage ends before the weekend: no extraction and no records query.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "outcome": "outside_coverage",
+        "coverage": "outside",
+        "detail_contains": [
+          "so it cannot answer for this weekend (2026-12-19 to 2026-12-20)"
+        ]
+      }
+    },
+    {
+      "id": "V03",
+      "category": "coverage",
+      "question": "Any thefts downtown from 2026-12-10 to 2026-12-20?",
+      "metadata": {
+        "time_extent": [
+          "2025-01-01",
+          "2026-12-15"
+        ]
+      },
+      "confirms_coverage": true,
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-10",
+          "2026-12-20"
+        ],
+        "coverage": "partial",
+        "answer_contains": [
+          "Coverage for 2026-12-16 to 2026-12-20 is unconfirmed"
+        ]
+      }
+    },
+    {
+      "id": "V04",
+      "category": "coverage",
+      "question": "Were any thefts reported downtown today?",
+      "metadata": {
+        "status": 503
+      },
+      "note": "Metadata outage: coverage unknown, the dated query still runs.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-16",
+          "2026-12-16"
+        ],
+        "coverage": "unconfirmed",
+        "detail_contains": [
+          "Coverage metadata is unavailable (ArcGIS returned HTTP 503)"
+        ]
+      }
+    }
+  ]
+}

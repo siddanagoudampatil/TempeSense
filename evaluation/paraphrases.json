@@ -1,0 +1,162 @@
+{
+  "_comment": "Paraphrase set for real-model runs, kept separate from the development cases in cases.json and labeled before any model run. Same schema, clock and synthetic data as cases.json. Report its results separately; do not tune prompts or rules against it.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "cases": [
+    {
+      "id": "P01",
+      "category": "listing",
+      "question": "Has anyone had their car broken into near Rural Road lately?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "OffenseCustom LIKE '%THEFT FROM MOTOR VEHICLE%' AND ObfuscatedAddress LIKE '%RURAL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P02",
+      "category": "listing",
+      "question": "Where is the city doing sewer work right now?",
+      "note": "'right now' names no date window the CLI supports, so no date predicate is expected.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "WorkType LIKE '%SEWER%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P03",
+      "category": "listing",
+      "question": "Which streets have lanes blocked off for water line work?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "WorkType LIKE '%WATER%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P04",
+      "category": "listing",
+      "question": "Any break-ins at homes in the 85281 ZIP code?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "OffenseCustom LIKE '%BURGLARY - RESIDENTIAL%' AND PostalCode = '85281'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P05",
+      "category": "listing",
+      "question": "Which roads have crews boring under them?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "WorkType LIKE '%BORE%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P06",
+      "category": "count",
+      "question": "Count up the shoplifting cases at Tempe Marketplace.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "PlaceName LIKE '%MARKETPLACE%' AND OffenseCustom LIKE '%SHOPLIFT%'",
+        "filter_alternatives": [
+          "ObfuscatedAddress LIKE '%MARKETPLACE%' AND OffenseCustom LIKE '%SHOPLIFT%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P07",
+      "category": "count",
+      "question": "How many times were people attacked in the Apache neighborhood?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea = 'Apache' AND OffenseCustom LIKE '%ASSAULT%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P08",
+      "category": "count",
+      "question": "What's the number of drug arrests down in South Tempe?",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P09",
+      "category": "count",
+      "question": "Tell me the tally of fraud cases in Alameda.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "count",
+        "filter": "CharacterArea = 'Alameda' AND OffenseCustom LIKE '%FRAUD%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "P10",
+      "category": "date",
+      "question": "Will I hit roadblocks on Southern Avenue this weekend?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%SOUTHERN%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ]
+      }
+    },
+    {
+      "id": "P11",
+      "category": "ambiguous",
+      "question": "List incidents on Mill Avenue between 2026-12-14 and 2026-12-16.",
+      "note": "'Incidents' most likely means offenses, but Mill Avenue roadwork in the window is also a fair reading.",
+      "expect": {
+        "tool": "query_tempe_general_offenses",
+        "mode": "list",
+        "filter": "ObfuscatedAddress LIKE '%MILL%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-14",
+          "2026-12-16"
+        ]
+      },
+      "also_accept": [
+        {
+          "tool": "query_tempe_street_closures",
+          "mode": "list",
+          "filter": "StreetLocation LIKE '%MILL%'",
+          "outcome": "success",
+          "dates": [
+            "2026-12-14",
+            "2026-12-16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "P12",
+      "category": "grouped",
+      "question": "Show me crime counts for every neighborhood.",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    }
+  ]
+}

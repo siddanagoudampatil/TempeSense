@@ -65,6 +65,10 @@ def run_agent(llm_replies, transport_replies, query, tool=OFFENSES.name, **budge
         "What is the total number of burglaries in 85281?",
         "Count the closures on University Drive",
         "number of offenses at Tempe Marketplace",
+        "Give me a count of assaults in the Apache area.",
+        "Tally up the drug offenses in South Tempe.",
+        "What's the crime total for the Kiwanis area?",
+        "What is the total for closures on Mill Ave?",
     ],
 )
 def test_clear_how_many_questions_are_counts(question):
@@ -79,6 +83,10 @@ def test_clear_how_many_questions_are_counts(question):
         "Are there a number of closures on Mill Ave?",
         "Show closures on each of these streets: Mill Ave, Rural Rd",
         "List thefts by month",
+        "Show me the total closure on University Dr",
+        "Is there a total closure of Mill Ave?",
+        "Break down the closures on Mill Ave",
+        "Show permit numbers by street",
     ],
 )
 def test_listings_are_neither_counts_nor_grouped_counts(question):
@@ -96,6 +104,8 @@ def test_listings_are_neither_counts_nor_grouped_counts(question):
         ("How many offenses grouped by beat?", "grouped by beat"),
         ("How many closures on each street?", "each street"),
         ("How many closures are on each of these streets: Mill Ave, Rural Rd?", "each of"),
+        ("Break down theft counts by area.", "Break down"),
+        ("Give me the totals for each street", "for each street"),
     ],
 )
 def test_grouped_count_questions_are_recognized_and_not_counted(question, phrase):
@@ -119,8 +129,21 @@ def test_grouped_counts_are_refused_before_any_request_with_an_explicit_tool(que
     assert f'Ask for one total instead, such as "{total}", or ask for a listing of the records.' in result["detail"]
 
 
+def test_grouped_count_suggests_no_total_question_that_would_not_run_as_a_count():
+    result, _, _ = run_agent([], [], "Show me crime counts for every neighborhood.", tool=OFFENSES.name)
+    assert result["outcome"] == RunOutcome.UNSUPPORTED_QUESTION
+    assert "such as" not in result["detail"]
+    assert "Ask for one total instead, or ask for a listing of the records." in result["detail"]
+
+
 @pytest.mark.parametrize(
-    "question", ["How many closures per street?", "How many closures on each street?", "How many offenses by month?"]
+    "question",
+    [
+        "How many closures per street?",
+        "How many closures on each street?",
+        "How many offenses by month?",
+        "Break down theft counts by area.",
+    ],
 )
 def test_grouped_counts_are_refused_before_routing(question):
     # No --tool: the scripted LLM has no replies, so a routing call would fail the test.
@@ -138,6 +161,8 @@ def test_grouped_counts_are_refused_before_routing(question):
         "How many thefts in total across each of these neighborhoods: Downtown, Riverside?",
         "What is the combined number of thefts in every downtown neighborhood?",
         "How many offenses overall in each of the three downtown neighborhoods?",
+        "Give me a count of thefts across the Apache and Alameda areas combined.",
+        "Tally up all thefts across Apache and Alameda in total.",
     ],
 )
 def test_explicit_totals_across_neighborhoods_stay_one_count(question):
@@ -183,6 +208,21 @@ def test_listing_only_arguments_are_not_sent_or_checked_for_counts():
     with pytest.raises(QueryContractError):
         build_query_request(OFFENSES, args)
     assert build_count_request(OFFENSES, args).params["where"] == THEFT
+
+
+def test_count_run_ignores_out_of_range_listing_arguments_from_the_model():
+    # The model may still send listing values for a count; they must not cost a correction call.
+    reply = {"where": THEFT, "result_record_count": 1000, "out_fields": "Latitude", "order_by_fields": "Longitude DESC"}
+    result, llm, transport = run_agent([reply], [count_response(7)], "How many thefts were reported downtown?")
+    assert (result["outcome"], result["count"], result["llm_calls"]) == (RunOutcome.SUCCESS, 7, 1)
+    assert transport.requests[0].params["where"] == THEFT
+
+
+def test_count_run_still_corrects_an_invalid_where_clause():
+    replies = [{"where": "Latitude > 33", "result_record_count": 1000}, {"where": THEFT}]
+    result, _, transport = run_agent(replies, [count_response(3)], "How many thefts were reported downtown?")
+    assert (result["outcome"], result["count"], result["llm_calls"]) == (RunOutcome.SUCCESS, 3, 2)
+    assert len(transport.requests) == 1
 
 
 @pytest.mark.parametrize("where", ["Latitude > 33", "City = 'Tempe'", "1=1; DROP TABLE x"])

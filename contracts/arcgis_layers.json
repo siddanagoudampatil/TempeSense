@@ -1,0 +1,84 @@
+{
+  "_comment": "What TempeSense relies on in each public ArcGIS layer. drift_check.py compares live metadata with this file and never rewrites it; after reviewing a reported change, update the tools and this file together (drift_check.py --print-contract prints a candidate).",
+  "layers": {
+    "query_tempe_general_offenses": {
+      "metadata_url": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0",
+      "fields": {
+        "CensusTractID": "esriFieldTypeString",
+        "CharacterArea": "esriFieldTypeString",
+        "LocationTranslation": "esriFieldTypeString",
+        "NeighborhoodName": "esriFieldTypeString",
+        "OBJECTID": "esriFieldTypeOID",
+        "ObfuscatedAddress": "esriFieldTypeString",
+        "OccurrenceDatePart": "esriFieldTypeString",
+        "OccurrenceDatetime": "esriFieldTypeDate",
+        "OccurrenceHour": "esriFieldTypeInteger",
+        "OccurrenceMonth": "esriFieldTypeInteger",
+        "OccurrenceWeek": "esriFieldTypeString",
+        "OccurrenceWeekday": "esriFieldTypeString",
+        "OccurrenceYear": "esriFieldTypeInteger",
+        "OffenseCustom": "esriFieldTypeString",
+        "ParkName": "esriFieldTypeString",
+        "PlaceName": "esriFieldTypeString",
+        "PostalCode": "esriFieldTypeString",
+        "PrimaryKey": "esriFieldTypeString",
+        "ReportBeat": "esriFieldTypeString",
+        "ReportDistrict": "esriFieldTypeString",
+        "RucrComp": "esriFieldTypeString"
+      },
+      "capabilities": [
+        "Query"
+      ],
+      "query_formats": [
+        "JSON"
+      ],
+      "supports_advanced_queries": true,
+      "supports_order_by": true,
+      "min_max_record_count": 50,
+      "date_time_zone": "UTC"
+    },
+    "query_tempe_street_closures": {
+      "metadata_url": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+      "fields": {
+        "AlleyImpacted": "esriFieldTypeString",
+        "BasePermitNumber": "esriFieldTypeString",
+        "BikeLaneRestriction": "esriFieldTypeString",
+        "EastboundRestriction": "esriFieldTypeString",
+        "EndDate": "esriFieldTypeDate",
+        "HoursFrom": "esriFieldTypeString",
+        "HoursTo": "esriFieldTypeString",
+        "LocationFrom": "esriFieldTypeString",
+        "LocationFromOther": "esriFieldTypeString",
+        "LocationTo": "esriFieldTypeString",
+        "NorthboundRestriction": "esriFieldTypeString",
+        "OBJECTID": "esriFieldTypeOID",
+        "OrganizationName": "esriFieldTypeString",
+        "PermitAddress": "esriFieldTypeString",
+        "PermitNumber": "esriFieldTypeString",
+        "PermitStatus": "esriFieldTypeString",
+        "RestrictionType": "esriFieldTypeString",
+        "Shape__Length": "esriFieldTypeDouble",
+        "SidewalkRestriction": "esriFieldTypeString",
+        "SouthboundRestriction": "esriFieldTypeString",
+        "StartDate": "esriFieldTypeDate",
+        "StreetLocation": "esriFieldTypeString",
+        "StreetLocationOther": "esriFieldTypeString",
+        "TotalDuration": "esriFieldTypeInteger",
+        "TotalDurationDays": "esriFieldTypeInteger",
+        "WestboundRestriction": "esriFieldTypeString",
+        "WorkOccurringOn": "esriFieldTypeString",
+        "WorkType": "esriFieldTypeString"
+      },
+      "capabilities": [
+        "Query"
+      ],
+      "query_formats": [
+        "JSON"
+      ],
+      "supports_advanced_queries": true,
+      "supports_order_by": true,
+      "min_max_record_count": 50,
+      "date_time_zone": "UTC"
+    }
+  }
+}

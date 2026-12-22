@@ -1,0 +1,892 @@
+{
+ "label": "model gemma4-31b-it, paraphrase set, recorded 2026-12-23",
+ "case_set": "paraphrase",
+ "model": "gemma4-31b-it",
+ "cases_sha256": "f046399b3bbee603",
+ "runs": {
+  "P01": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is inquiring about vehicle break-ins, which falls under criminal offenses and public safety records.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"ObfuscatedAddress LIKE '%RURAL RD%' AND OffenseCustom LIKE '%THEFT%'\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "ObfuscatedAddress LIKE '%RURAL RD%' AND OffenseCustom LIKE '%THEFT%'",
+       "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PrimaryKey": "SYN-OFF-1022",
+          "OffenseCustom": "[240] MOTOR VEHICLE THEFT",
+          "LocationTranslation": "Parking/Drop Lot/Garage",
+          "CharacterArea": "Alameda",
+          "PostalCode": "85282",
+          "OccurrenceYear": 2026,
+          "OccurrenceMonth": 11,
+          "ObfuscatedAddress": "1XXX S RURAL RD",
+          "PlaceName": null
+         }
+        },
+        {
+         "attributes": {
+          "PrimaryKey": "SYN-OFF-1019",
+          "OffenseCustom": "[23F] THEFT FROM MOTOR VEHICLE",
+          "LocationTranslation": "Parking/Drop Lot/Garage",
+          "CharacterArea": "Alameda",
+          "PostalCode": "85282",
+          "OccurrenceYear": 2026,
+          "OccurrenceMonth": 12,
+          "ObfuscatedAddress": "2XXX S RURAL RD",
+          "PlaceName": null
+         }
+        },
+        {
+         "attributes": {
+          "PrimaryKey": "SYN-OFF-1016",
+          "OffenseCustom": "[23H] THEFT OTHER",
+          "LocationTranslation": "Highway/Road/Alley/Street/Sidewalk",
+          "CharacterArea": "Alameda",
+          "PostalCode": "85282",
+          "OccurrenceYear": 2026,
+          "OccurrenceMonth": 12,
+          "ObfuscatedAddress": "1XXX S RURAL RD",
+          "PlaceName": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P02": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking about sewer work, which involves construction and roadway activity that typically results in street closures, barricades, or traffic restrictions.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"WorkType = 'Sewer'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "WorkType = 'Sewer'",
+       "outFields": "AlleyImpacted,BasePermitNumber,BikeLaneRestriction,EastboundRestriction,EndDate,HoursFrom,HoursTo,LocationFrom,LocationFromOther,LocationTo,NorthboundRestriction,OBJECTID,OrganizationName,PermitAddress,PermitNumber,PermitStatus,RestrictionType,Shape__Length,SidewalkRestriction,SouthboundRestriction,StartDate,StreetLocation,StreetLocationOther,TotalDuration,TotalDurationDays,WestboundRestriction,WorkOccurringOn,WorkType",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AlleyImpacted": null,
+          "BasePermitNumber": null,
+          "BikeLaneRestriction": null,
+          "EastboundRestriction": null,
+          "EndDate": 1797922800000,
+          "HoursFrom": null,
+          "HoursTo": null,
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationFromOther": null,
+          "LocationTo": "5TH ST",
+          "NorthboundRestriction": null,
+          "OBJECTID": 7014,
+          "OrganizationName": null,
+          "PermitAddress": "1XX RURAL RD",
+          "PermitNumber": "SYN-TCP-114",
+          "PermitStatus": "Issued",
+          "RestrictionType": "Multiple Restrictions",
+          "Shape__Length": null,
+          "SidewalkRestriction": null,
+          "SouthboundRestriction": null,
+          "StartDate": 1796713200000,
+          "StreetLocation": "RURAL RD",
+          "StreetLocationOther": null,
+          "TotalDuration": null,
+          "TotalDurationDays": null,
+          "WestboundRestriction": null,
+          "WorkOccurringOn": null,
+          "WorkType": "Sewer"
+         }
+        },
+        {
+         "attributes": {
+          "AlleyImpacted": null,
+          "BasePermitNumber": null,
+          "BikeLaneRestriction": null,
+          "EastboundRestriction": null,
+          "EndDate": 1797663600000,
+          "HoursFrom": null,
+          "HoursTo": null,
+          "LocationFrom": "BASELINE RD",
+          "LocationFromOther": null,
+          "LocationTo": "GUADALUPE RD",
+          "NorthboundRestriction": null,
+          "OBJECTID": 7013,
+          "OrganizationName": null,
+          "PermitAddress": "1XX LAKESHORE DR",
+          "PermitNumber": "SYN-TCP-113",
+          "PermitStatus": "Issued",
+          "RestrictionType": "Roadway Closure",
+          "Shape__Length": null,
+          "SidewalkRestriction": null,
+          "SouthboundRestriction": null,
+          "StartDate": 1797663600000,
+          "StreetLocation": "LAKESHORE DR",
+          "StreetLocationOther": null,
+          "TotalDuration": null,
+          "TotalDurationDays": null,
+          "WestboundRestriction": null,
+          "WorkOccurringOn": null,
+          "WorkType": "Sewer"
+         }
+        },
+        {
+         "attributes": {
+          "AlleyImpacted": null,
+          "BasePermitNumber": null,
+          "BikeLaneRestriction": null,
+          "EastboundRestriction": null,
+          "EndDate": 1797404400000,
+          "HoursFrom": null,
+          "HoursTo": null,
+          "LocationFrom": "3RD ST",
+          "LocationFromOther": null,
+          "LocationTo": "5TH ST",
+          "NorthboundRestriction": null,
+          "OBJECTID": 7003,
+          "OrganizationName": null,
+          "PermitAddress": "1XX MILL AVE",
+          "PermitNumber": "SYN-TCP-103",
+          "PermitStatus": "Issued",
+          "RestrictionType": "Roadway Closure",
+          "Shape__Length": null,
+          "SidewalkRestriction": null,
+          "SouthboundRestriction": null,
+          "StartDate": 1797231600000,
+          "StreetLocation": "MILL AVE",
+          "StreetLocationOther": null,
+          "TotalDuration": null,
+          "TotalDurationDays": null,
+          "WestboundRestriction": null,
+          "WorkOccurringOn": null,
+          "WorkType": "Sewer"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P03": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking about lanes being blocked off for water line work, which falls under street closures, traffic restrictions, and roadway work permits.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"WorkType = 'Water' AND RestrictionType <> 'Roadway Closure'\",\n  \"out_fields\": null,\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"WorkType LIKE '%Water%'\", \"out_fields\": \"StreetLocation, WorkType, RestrictionType\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "WorkType LIKE '%Water%'",
+       "outFields": "StreetLocation,WorkType,RestrictionType",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "StreetLocation": "BASELINE RD",
+          "WorkType": "Water",
+          "RestrictionType": "Minor Restrictions"
+         }
+        },
+        {
+         "attributes": {
+          "StreetLocation": "MILL AVE",
+          "WorkType": "Water",
+          "RestrictionType": "Multiple Restrictions"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P04": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is inquiring about home break-ins, which falls under criminal offenses and public safety records.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"PostalCode = '85281' AND OffenseCustom LIKE '%BURGLARY%' AND LocationTranslation LIKE '%Residence%'\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "PostalCode = '85281' AND OffenseCustom LIKE '%BURGLARY%' AND LocationTranslation LIKE '%Residence%'",
+       "outFields": "PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PrimaryKey": "SYN-OFF-1018",
+          "OffenseCustom": "[220] BURGLARY - RESIDENTIAL",
+          "LocationTranslation": "Residence/Home",
+          "CharacterArea": "Rio Salado/DT/ASU/NW Neighborhoods",
+          "PostalCode": "85281",
+          "OccurrenceYear": 2026,
+          "OccurrenceMonth": 12,
+          "ObfuscatedAddress": "9XX S ASH AVE",
+          "PlaceName": null
+         }
+        },
+        {
+         "attributes": {
+          "PrimaryKey": "SYN-OFF-1004",
+          "OffenseCustom": "[220] BURGLARY - RESIDENTIAL",
+          "LocationTranslation": "Residence/Home",
+          "CharacterArea": "Apache",
+          "PostalCode": "85281",
+          "OccurrenceYear": 2026,
+          "OccurrenceMonth": 12,
+          "ObfuscatedAddress": "1XXX E APACHE BLVD",
+          "PlaceName": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P05": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking about roadwork (boring under roads), which falls under construction barricades, roadway work permits, and street closures.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"WorkType LIKE '%Bore%'\",\n  \"out_fields\": null,\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"WorkType LIKE '%Bore%'\", \"out_fields\": \"StreetLocation, WorkType, PermitNumber\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "WorkType LIKE '%Bore%'",
+       "outFields": "StreetLocation,WorkType,PermitNumber",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "StreetLocation": "MCCLINTOCK DR",
+          "WorkType": "Bore",
+          "PermitNumber": "SYN-TCP-108"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P06": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is asking for a count of shoplifting cases, which falls under criminal offenses and public safety records.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"(PlaceName LIKE '%Tempe Marketplace%' OR ObfuscatedAddress LIKE '%Tempe Marketplace%') AND OffenseCustom LIKE '%THEFT%'\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "(PlaceName LIKE '%Tempe Marketplace%' OR ObfuscatedAddress LIKE '%Tempe Marketplace%') AND OffenseCustom LIKE '%THEFT%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 0
+      }
+     }
+    }
+   ]
+  },
+  "P07": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is asking about attacks (assaults/crimes) in a specific neighborhood, which falls under public safety records and criminal offenses.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"CharacterArea LIKE '%Apache%' AND OffenseCustom LIKE '%ASSAULT%'\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "CharacterArea LIKE '%Apache%' AND OffenseCustom LIKE '%ASSAULT%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 2
+      }
+     }
+    }
+   ]
+  },
+  "P08": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is asking about drug arrests, which falls under narcotics and criminal offenses handled by public safety records.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 1
+      }
+     }
+    }
+   ]
+  },
+  "P09": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is asking for a tally of fraud cases, which falls under criminal offenses and public safety records.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"CharacterArea LIKE '%Alameda%' AND OffenseCustom LIKE '%FRAUD%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0/query",
+      "params": {
+       "where": "CharacterArea LIKE '%Alameda%' AND OffenseCustom LIKE '%FRAUD%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 1
+      }
+     }
+    }
+   ]
+  },
+  "P10": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking about 'roadblocks' on a specific street (Southern Avenue), which falls under active street closures, traffic restrictions, and roadway work.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%SOUTHERN%' AND RestrictionType LIKE '%Closure%'\", \"out_fields\": null, \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%SOUTHERN%'\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "(StreetLocation LIKE '%SOUTHERN%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+       "outFields": "AlleyImpacted,BasePermitNumber,BikeLaneRestriction,EastboundRestriction,EndDate,HoursFrom,HoursTo,LocationFrom,LocationFromOther,LocationTo,NorthboundRestriction,OBJECTID,OrganizationName,PermitAddress,PermitNumber,PermitStatus,RestrictionType,Shape__Length,SidewalkRestriction,SouthboundRestriction,StartDate,StreetLocation,StreetLocationOther,TotalDuration,TotalDurationDays,WestboundRestriction,WorkOccurringOn,WorkType",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AlleyImpacted": null,
+          "BasePermitNumber": null,
+          "BikeLaneRestriction": null,
+          "EastboundRestriction": null,
+          "EndDate": 1797750000000,
+          "HoursFrom": null,
+          "HoursTo": null,
+          "LocationFrom": "RURAL RD",
+          "LocationFromOther": null,
+          "LocationTo": "MCCLINTOCK DR",
+          "NorthboundRestriction": null,
+          "OBJECTID": 7010,
+          "OrganizationName": null,
+          "PermitAddress": "1XX SOUTHERN AVE",
+          "PermitNumber": "SYN-TCP-110",
+          "PermitStatus": "Issued",
+          "RestrictionType": "Roadway Closure",
+          "Shape__Length": null,
+          "SidewalkRestriction": null,
+          "SouthboundRestriction": null,
+          "StartDate": 1797750000000,
+          "StreetLocation": "SOUTHERN AVE",
+          "StreetLocationOther": null,
+          "TotalDuration": null,
+          "TotalDurationDays": null,
+          "WestboundRestriction": null,
+          "WorkOccurringOn": null,
+          "WorkType": "Maintenance"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "P11": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_general_offenses\", \"reasoning\": \"The user is asking for 'incidents' on a specific street within a date range, which refers to public safety records and police incident reports.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"ObfuscatedAddress LIKE '%MILL AVE%'\", \"out_fields\": null, \"result_record_count\": null, \"order_by_fields\": \"OBJECTID DESC\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"ObfuscatedAddress LIKE '%MILL AVE%'\", \"out_fields\": \"*\", \"result_record_count\": 1000, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/General_Offenses_(Open_Data)/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    }
+   ]
+  },
+  "P12": {
+   "calls": [],
+   "exchanges": []
+  }
+ },
+ "scores": [
+  {
+   "id": "P01",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": false,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": false,
+   "filter_final": false,
+   "outcome": true,
+   "failed_checks": [
+    "filter",
+    "records"
+   ],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "list",
+   "initial_where": "ObfuscatedAddress LIKE '%RURAL RD%' AND OffenseCustom LIKE '%THEFT%'",
+   "final_where": "ObfuscatedAddress LIKE '%RURAL RD%' AND OffenseCustom LIKE '%THEFT%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P02",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "WorkType = 'Sewer'",
+   "final_where": "WorkType = 'Sewer'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P03",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": false,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [
+    "records"
+   ],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "WorkType = 'Water' AND RestrictionType <> 'Roadway Closure'",
+   "final_where": "WorkType LIKE '%Water%'",
+   "llm_calls": 3,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P04",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "list",
+   "initial_where": "PostalCode = '85281' AND OffenseCustom LIKE '%BURGLARY%' AND LocationTranslation LIKE '%Residence%'",
+   "final_where": "PostalCode = '85281' AND OffenseCustom LIKE '%BURGLARY%' AND LocationTranslation LIKE '%Residence%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P05",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "WorkType LIKE '%Bore%'",
+   "final_where": "WorkType LIKE '%Bore%'",
+   "llm_calls": 3,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P06",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": false,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": false,
+   "filter_final": false,
+   "outcome": true,
+   "failed_checks": [
+    "filter",
+    "count"
+   ],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "count",
+   "initial_where": "(PlaceName LIKE '%Tempe Marketplace%' OR ObfuscatedAddress LIKE '%Tempe Marketplace%') AND OffenseCustom LIKE '%THEFT%'",
+   "final_where": "(PlaceName LIKE '%Tempe Marketplace%' OR ObfuscatedAddress LIKE '%Tempe Marketplace%') AND OffenseCustom LIKE '%THEFT%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P07",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "count",
+   "initial_where": "CharacterArea LIKE '%Apache%' AND OffenseCustom LIKE '%ASSAULT%'",
+   "final_where": "CharacterArea LIKE '%Apache%' AND OffenseCustom LIKE '%ASSAULT%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P08",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "count",
+   "initial_where": "CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'",
+   "final_where": "CharacterArea LIKE '%South Tempe%' AND OffenseCustom LIKE '%DRUG%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P09",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "count",
+   "initial_where": "CharacterArea LIKE '%Alameda%' AND OffenseCustom LIKE '%FRAUD%'",
+   "final_where": "CharacterArea LIKE '%Alameda%' AND OffenseCustom LIKE '%FRAUD%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P10",
+   "category": "date",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%SOUTHERN%' AND RestrictionType LIKE '%Closure%'",
+   "final_where": "StreetLocation LIKE '%SOUTHERN%'",
+   "llm_calls": 3,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "P11",
+   "category": "ambiguous",
+   "ambiguous": true,
+   "needs_model": true,
+   "passed": false,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": false,
+   "outcome": false,
+   "failed_checks": [
+    "filter",
+    "outcome",
+    "records"
+   ],
+   "observed_outcome": "query_rejected",
+   "observed_tool": "query_tempe_general_offenses",
+   "observed_mode": "list",
+   "initial_where": "ObfuscatedAddress LIKE '%MILL AVE%'",
+   "final_where": null,
+   "llm_calls": 3,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "P12",
+   "category": "grouped",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "grouped_count",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  }
+ ],
+ "timings_s": {
+  "P01": 8.367,
+  "P02": 6.071,
+  "P03": 11.535,
+  "P04": 6.862,
+  "P05": 8.934,
+  "P06": 7.11,
+  "P07": 4.368,
+  "P08": 5.077,
+  "P09": 8.051,
+  "P10": 8.393,
+  "P11": 10.717,
+  "P12": 0.0
+ }
+}

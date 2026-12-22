@@ -1,0 +1,38 @@
+name: ArcGIS drift check
+
+# Reads the public metadata of both Tempe layers and compares it with
+# contracts/arcgis_layers.json. Separate from offline CI: it needs the network,
+# and upstream changes should not fail pull requests.
+on:
+  schedule:
+    - cron: "17 13 * * *" # Daily at 13:17 UTC (06:17 Phoenix time).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Live ArcGIS metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install requests
+
+      # Exit 1 (drift) fails the job; exit 2 (layer temporarily unavailable) only warns.
+      - name: Compare live metadata with the stored contract
+        run: |
+          set +e
+          python drift_check.py
+          status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::warning title=ArcGIS unavailable::A layer could not be read; no drift was found in the others. The next run checks again."
+            exit 0
+          fi
+          exit "$status"

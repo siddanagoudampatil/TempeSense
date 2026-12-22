@@ -1334,18 +1334,31 @@ _FAILURE_OUTCOMES: Tuple[Tuple[Type[Exception], str], ...] = (
 _EXPECTED_FAILURES = tuple(error_type for error_type, _ in _FAILURE_OUTCOMES)
 
 
+# Extraction arguments that only shape a listing; a count request never sends them.
+_LISTING_ONLY_ARGUMENTS = frozenset({"out_fields", "order_by_fields", "result_record_count"})
+
+
 class AnswerMode:
     LIST = "list"
     COUNT = "count"
     GROUPED_COUNT = "grouped_count"  # Recognized only to be refused.
 
 
+# "a number of thefts" means several, not a count, so a bare "a ... of" is excluded;
+# "give me a count of" is an explicit request and is matched on its own.
 _COUNT_QUESTION = re.compile(
-    r"\bhow\s+many\b|(?<!\ba\s)\b(?:total\s+)?(?:number|count)\s+of\b|^\s*count\b", re.IGNORECASE
+    r"\bhow\s+many\b|(?<!\ba\s)\b(?:total\s+)?(?:number|count)\s+of\b|^\s*count\b|"
+    r"\b(?:give|get|show|tell)\s+(?:me\s+|us\s+)?a\s+(?:count|tally)\s+of\b|"
+    # "the crime total for ..." asks for a number; "a total closure on ..." describes a closure.
+    r"\btall(?:y|ies)\b|\bthe\s+(?:\w+\s+)?total(?=\s+(?:for|of|in|across)\b|\s*[?.!]?\s*$)",
+    re.IGNORECASE,
 )
+# Count wording that only matters next to grouping words ("theft counts by area").
+_GROUPED_COUNT_WORD = re.compile(r"\b(?:counts?|totals|tall(?:y|ies))\b", re.IGNORECASE)
 # A count per group needs grouped statistics, which one total would misstate.
 _GROUPING_PHRASE = re.compile(
-    r"\b(?:(?:for\s+)?(?:per|each|every)(?:\s+\w+)?|breakdown|broken\s+down|grouped(?:\s+by\s+\w+)?|"
+    r"\b(?:(?:for\s+)?(?:per|each|every)(?:\s+\w+)?|breakdown|break(?:ing)?\s+down|broken\s+down|"
+    r"grouped(?:\s+by\s+\w+)?|"
     r"by\s+(?:month|year|week|day|hour|type|category|offense|neighborhood|area|street|zip|beat|district))\b",
     re.IGNORECASE,
 )
@@ -1369,7 +1382,8 @@ def grouped_count_phrase(question: str) -> Optional[str]:
     any other question. Wording that explicitly asks for one total wins over
     grouping words, so "how many in total across each of these" stays a count.
     """
-    if not _COUNT_QUESTION.search(question) or _EXPLICIT_TOTAL.search(question):
+    asks_for_counts = _COUNT_QUESTION.search(question) or _GROUPED_COUNT_WORD.search(question)
+    if not asks_for_counts or _EXPLICIT_TOTAL.search(question):
         return None
     grouping = _GROUPING_PHRASE.search(question)
     return grouping.group(0) if grouping else None
@@ -1380,7 +1394,9 @@ def _grouped_count_message(question: str, phrase: str) -> str:
     # Dropping "per street" or "by month" leaves a total question; dropping "breakdown" may not.
     if re.match(r"(?:for\s+)?(?:per|each|every|by|grouped)\b", phrase, re.IGNORECASE):
         total_question = re.sub(r"\s+([?.!])", r"\1", " ".join(question.replace(phrase, " ").split()))
-        example = f", such as \"{total_question}\""
+        # Suggest it only if it would actually run as a count ("Show me crime counts." would not).
+        if is_count_question(total_question):
+            example = f", such as \"{total_question}\""
     return (
         f"Counts for each group ('{phrase}') are not supported. "
         f"Ask for one total instead{example}, or ask for a listing of the records."
@@ -1628,6 +1644,11 @@ class MunicipalAgent:
             )
 
         raw_arguments = self._complete_json(messages, run.budget)
+        if run.mode == AnswerMode.COUNT:
+            # A count sends only the where clause, so a listing-only value the model
+            # added anyway (say, a record limit above the listing cap) must not force a
+            # correction; the schema defaults stand in for the dropped keys.
+            raw_arguments = {key: value for key, value in raw_arguments.items() if key not in _LISTING_ONLY_ARGUMENTS}
         try:
             return run.tool.args_schema(**raw_arguments)
         except ValidationError as exc:
