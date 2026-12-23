@@ -97,6 +97,7 @@ Everything below runs offline, with no API key, LLM, or network access:
 
 ```bash
 python3 demo_offline.py                    # outcomes and call counts for three scripted runs
+python3 -m webapp --demo                   # chat UI on synthetic data: http://127.0.0.1:8000
 python3 -m evaluation replay               # re-score the saved evaluation offline
 TEMPESENSE_BLOCK_NETWORK=1 pytest -q       # full offline suite
 ```
@@ -145,6 +146,38 @@ python3 run_municipal_agent.py --query "Show active work on Mill Ave" --tool que
 ```
 
 Each run prints an `[ANSWER]` section when ArcGIS answered, then a `[RUN OUTCOME]` section. When the original query returns no records and the relaxed query finds some, the output says so, lists each changed argument (for example `where: old -> new`), and labels the records as broader results. The CLI exits with `0` for `success` or `no_results`, `1` for any other outcome (including `outside_coverage`, `unsupported_date`, and `unsupported_question`), and `2` when the LLM is not configured.
+
+### Chat UI
+
+A local browser chat UI, served by FastAPI, asks the same agent as the CLI. The CLI is unchanged.
+
+```bash
+pip install -r requirements.txt     # adds fastapi, uvicorn and httpx
+python3 -m webapp --demo            # credential-free demo: synthetic data, no model
+python3 -m webapp                   # live: City of Tempe ArcGIS and the model in .env
+python3 -m webapp --demo --port 8765
+```
+
+Open http://127.0.0.1:8000. The server listens on 127.0.0.1 only. The model key stays in the server's environment: the page talks only to `/api/chat`, `/api/reset` and `/api/info`, and no response carries the key. Each answer shows the grounded answer text, the source layer, the validated filter, the requested dates and how they were matched, the record IDs, the count for count questions, the LLM and ArcGIS call counts, and any coverage or broader-results caveat. Below that is a table of the returned fields. Dates in the table are Phoenix time for offenses and closures, and the calendar day for permits.
+
+**Demo mode** runs the real agent with the evaluation's synthetic ArcGIS server, a fixed clock (Wednesday 2026-12-16, so "this weekend" is 2026-12-19 to 2026-12-20), and label-derived replies in place of a model, like the evaluation's oracle. It answers the example questions in `webapp/demo_examples.json` and every labeled evaluation question. Follow-up counts, grouped counts and real-time crew questions need no model, so they work for any wording. Any other question gets a list of the examples.
+
+**The two-turn example:**
+
+1. "Show closures on University Drive this weekend." lists 2 closures (SYN-TCP-102, SYN-TCP-101) for 2026-12-19 to 2026-12-20, with 2 LLM calls and 2 ArcGIS requests (layer metadata, then the listing).
+2. "How many are there?" reports "City of Tempe Active Street Closures & Barricades reports 2 matching records. Filter: StreetLocation LIKE '%UNIVERSITY%'. Dates: this weekend (2026-12-19 to 2026-12-20), Phoenix time. …", with **0 LLM calls**. The count request goes to the same layer with the same `where`, `returnCountOnly=true`, and no `outFields`, `orderByFields` or `resultRecordCount`.
+
+**How the follow-up works** (`conversation.py`):
+
+- After each new question, the session keeps one context: the validated source, filter and resolved date window of the answer, if the question was answered (`success` or `no_results`). A question that ended any other way leaves no context.
+- A follow-up is a count that names nothing new: "How many are there?", "How many of them?", "Count them", "What's the total?". It reuses the context through `MunicipalAgent.count_follow_up`, which sends the filter through the same validated count path (`build_count_request`) with the stored dates. A dated follow-up keeps the original days even if the clock has moved on, and it still checks coverage. After an empty answer, it counts the original query, so it reports 0.
+- With no context, or when the previous answer showed broader results, the app asks a clarifying question and sends nothing.
+- Any other question, including "How many closures are on Mill Ave?", is a new question: it is routed and answered normally and replaces the context. So a question about permits after one about closures makes the next "How many are there?" count permits.
+- Sessions are isolated by a random ID that the page keeps in memory for the tab. The server keeps at most 200 sessions in memory, dropping the least recently used, and keeps nothing on disk. **Reset conversation** clears the session's context.
+
+This was checked in Google Chrome (headless, driven by Playwright) against the demo: both turns, the broader-results clarification, switching to permits and counting them, reset, the real-time crew refusal, a second tab without context, and no console errors. The same two turns were run once in live mode through the web endpoint. The live layer had no University Drive closures for 2026-12-26 to 2026-12-27, so the first turn returned `no_results` and the follow-up reported 0 with 0 LLM calls.
+
+Not in scope: deployment, accounts, persistent chat history, and editing a previous question (only the count follow-up is supported).
 
 ### Query Contract
 
@@ -334,8 +367,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 616 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 617 passed, 4 skipped (as in CI)
+pytest -v                               # 640 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 641 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -566,6 +599,8 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 - **Real-time crew detection is a fixed wording rule.** It needs a crew word and a presence word. "Is anyone working on University Drive in real time?" has no crew word, so it is routed like any other question.
 - **A zero-match case's filter agreement is weak.** Its gold filter selects no synthetic record by design (B18), so any filter that also selects nothing agrees; the outcome check carries that case.
 - **The deadline is not a hard ceiling.** One in-flight HTTP call can run past the 120-second budget.
+- **The chat UI is a local, single-process app.** Sessions live in memory: a restart forgets them, and a session dropped from the 200-session limit starts over. There is no authentication, so it should not be exposed beyond 127.0.0.1. The only follow-up is a count of the previous answer, detected by fixed wording; anything else is a new question.
+- **Demo mode answers labeled questions only.** With no model, it cannot route or extract for new wording; it lists its examples instead.
 
 ---
 
@@ -602,12 +637,19 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 ├── test_evaluation.py          # Labels, filter evaluator, scoring rules, replay determinism
 ├── test_listing_ids_and_fields.py # Record IDs in listings, JSON-array out_fields, offense categories
 ├── test_building_permits.py    # Building Permits contract, calendar-day dates, routing against closures
+├── conversation.py             # Follow-up count detection, session context, bounded session store
+├── webapp/                     # Local chat UI: `python -m webapp [--demo]`
+│   ├── app.py                  # FastAPI endpoints and the answer view
+│   ├── demo.py                 # Demo backend: synthetic ArcGIS, label-derived replies, fixed clock
+│   ├── demo_examples.json      # The demo's example questions and their labels
+│   └── static/index.html       # The chat page (no build step)
+├── test_webapp.py              # Web endpoints: two-turn workflow, clarifications, sessions, demo
 ├── drift_check.py              # Compares live layer metadata with the stored contract
 ├── contracts/arcgis_layers.json# Fields and capabilities TempeSense relies on
 ├── test_drift_check.py         # Offline drift comparison and failure classification
 ├── .github/workflows/ci.yml    # Offline CI on Python 3.10 and 3.12
 ├── .github/workflows/drift.yml # Daily and manual live-data drift check
-├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest)
+├── requirements.txt            # Project dependencies (requests, pydantic, openai, pytest, fastapi, uvicorn, httpx)
 ├── .env.example                # LLM configuration template
 ├── README.md                   # Developer-first overview and run instructions
 ├── docs/

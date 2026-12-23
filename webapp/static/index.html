@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TempeSense</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #1d2330; --muted: #5b6475; --line: #d9dde5; --panel: #f6f7f9; --accent: #8c1d40; --warn: #8a5a00; --warn-bg: #fff6e0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; }
+  #mode { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--panel); color: var(--muted); }
+  header .spacer { flex: 1; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px 12px; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 20px 140px; }
+  #examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  #examples button { font-size: 13px; color: var(--muted); }
+  .turn { margin: 14px 0; }
+  .question { margin-left: auto; max-width: 80%; width: fit-content; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; }
+  .reply { max-width: 92%; background: var(--panel); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px 12px 12px 2px; }
+  .reply .answer { font-weight: 500; }
+  .meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .meta dt { font-weight: 600; }
+  .meta dd { margin: 0; overflow-wrap: anywhere; }
+  .caveat { margin-top: 8px; padding: 6px 10px; background: var(--warn-bg); color: var(--warn); border-radius: 6px; font-size: 13px; }
+  .clarify { font-style: italic; }
+  .pending { color: var(--muted); }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 12px; width: 100%; display: block; overflow-x: auto; }
+  th, td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; white-space: nowrap; }
+  form { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 20px; }
+  form .row { max-width: 860px; margin: 0 auto; display: flex; gap: 8px; }
+  #question { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TempeSense</h1>
+  <span id="mode">connecting…</span>
+  <span class="spacer"></span>
+  <button id="reset" type="button" title="Forget this conversation's context">Reset conversation</button>
+</header>
+<main>
+  <div id="examples"></div>
+  <div id="log" aria-live="polite"></div>
+</main>
+<form id="ask">
+  <div class="row">
+    <input id="question" autocomplete="off" maxlength="500" placeholder="Ask about offenses, street closures or building permits in Tempe">
+    <button class="primary" type="submit">Ask</button>
+  </div>
+</form>
+<script>
+"use strict";
+// The session ID lives only in this tab; the server keeps the conversation's context.
+let sessionId = null;
+const log = document.getElementById("log");
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (className) node.className = className;
+  return node;
+}
+
+function addMeta(list, label, value) {
+  if (value === undefined || value === null || value === "") return;
+  list.append(el("dt", label), el("dd", value));
+}
+
+function renderReply(data) {
+  const box = el("div", null, "reply");
+  if (data.kind === "clarification") {
+    box.append(el("div", data.message, "clarify"));
+    return box;
+  }
+  box.append(el("div", data.answer || data.detail, "answer"));
+  const meta = el("dl", null, "meta");
+  addMeta(meta, "Outcome", data.outcome + (data.follow_up ? " (follow-up count, no model call)" : ""));
+  if (data.source) addMeta(meta, "Source", data.source.name);
+  addMeta(meta, "Filter", data.filter);
+  if (data.dates) {
+    const phrase = data.dates.phrase ? data.dates.phrase + ": " : "";
+    addMeta(meta, "Dates", phrase + data.dates.days + (data.dates.matched_by ? " (" + data.dates.matched_by + ")" : ""));
+  }
+  if (data.count !== null && data.count !== undefined) addMeta(meta, "Count", data.count);
+  if (data.record_ids.length) addMeta(meta, "Record IDs (" + data.id_field + ")", data.record_ids.join(", "));
+  if (data.answer && data.detail && data.outcome !== "success") addMeta(meta, "Detail", data.detail);
+  addMeta(meta, "Calls", data.llm_calls + " LLM, " + data.arcgis_requests + " ArcGIS");
+  box.append(meta);
+  for (const caveat of data.caveats) box.append(el("div", caveat, "caveat"));
+  if (data.rows.length) box.append(renderTable(data.rows));
+  return box;
+}
+
+function renderTable(records) {
+  const columns = Object.keys(records[0]);
+  const table = el("table");
+  const head = el("tr");
+  for (const c of columns) head.append(el("th", c));
+  table.append(head);
+  for (const record of records) {
+    const row = el("tr");
+    for (const c of columns) row.append(el("td", record[c] === null || record[c] === undefined ? "" : record[c]));
+    table.append(row);
+  }
+  return table;
+}
+
+async function ask(question) {
+  const turn = el("div", null, "turn");
+  turn.append(el("div", question, "question"));
+  const pending = el("div", "Working…", "reply pending");
+  turn.append(pending);
+  log.append(turn);
+  pending.scrollIntoView({ block: "end" });
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, session_id: sessionId }),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    sessionId = data.session_id;
+    pending.replaceWith(renderReply(data));
+  } catch (error) {
+    pending.textContent = "The request failed: " + error.message;
+  }
+}
+
+document.getElementById("ask").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = document.getElementById("question");
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = "";
+  ask(question);
+});
+
+document.getElementById("reset").addEventListener("click", async () => {
+  await fetch("/api/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  log.replaceChildren(el("div", "Conversation reset. Earlier answers will not be used for follow-ups.", "pending"));
+});
+
+fetch("/api/info").then((r) => r.json()).then((info) => {
+  const mode = info.mode === "demo"
+    ? "Demo: synthetic data, no model, date fixed at " + info.demo_date
+    : "Live: City of Tempe ArcGIS, model " + info.model;
+  document.getElementById("mode").textContent = mode;
+  const examples = document.getElementById("examples");
+  const suggestions = info.examples.length ? [...info.examples] : ["Show closures on University Drive this weekend."];
+  suggestions.splice(1, 0, "How many are there?");
+  for (const q of suggestions) {
+    const button = el("button", q);
+    button.type = "button";
+    button.addEventListener("click", () => ask(q));
+    examples.append(button);
+  }
+});
+</script>
+</body>
+</html>

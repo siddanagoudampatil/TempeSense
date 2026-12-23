@@ -1,0 +1,11 @@
+{
+  "_comment": "Example questions for the credential-free demo. Each reply is fixed by its label, like the evaluation's oracle, and answered by the synthetic ArcGIS server. relaxed_filter is the reply to a zero-result relaxation. Follow-ups such as \"How many are there?\" need no entry: they reuse the previous answer without a model.",
+  "examples": [
+    {"question": "Show closures on University Drive this weekend.", "tool": "query_tempe_street_closures", "filter": "StreetLocation LIKE '%UNIVERSITY%'"},
+    {"question": "What demolition permits were issued on Mill Ave?", "tool": "query_tempe_building_permits", "filter": "OriginalAddress1 LIKE '%MILL%' AND Type LIKE '%Demolition%'"},
+    {"question": "Show recent thefts downtown.", "tool": "query_tempe_general_offenses", "filter": "CharacterArea LIKE '%DT%' AND OffenseCustom LIKE '%THEFT%'"},
+    {"question": "Is University Drive closed for sewer work this weekend?", "tool": "query_tempe_street_closures", "filter": "StreetLocation LIKE '%UNIVERSITY%' AND WorkType LIKE '%Sewer%'", "relaxed_filter": "StreetLocation LIKE '%UNIVERSITY%'"},
+    {"question": "Where are city crews working right now?"},
+    {"question": "How many closures per street?"}
+  ]
+}

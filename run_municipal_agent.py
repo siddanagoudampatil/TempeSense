@@ -20,7 +20,8 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
 from typing import (
     Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Protocol, Set, Tuple, Type, Union,
 )
@@ -1774,6 +1775,38 @@ class _Retrieval(NamedTuple):
     broadened_from: Optional[ArcGISQueryRequest] = None
 
 
+@dataclass(frozen=True)
+class QueryContext:
+    """
+    The validated source, filter and resolved dates of one answered question.
+    A follow-up count reuses it; broadened marks an answer whose records came
+    from a relaxed query rather than the one the user asked.
+    """
+
+    tool_name: str
+    filter_where: str
+    date_window: Optional[DateWindow]
+    broadened: bool = False
+
+    @classmethod
+    def from_result(cls, result: Mapping[str, Any]) -> Optional["QueryContext"]:
+        """
+        The context of an answered run, or None when the run established none. An
+        empty answer counts: its filter is the original query's, since relaxation
+        either failed or also found nothing, so a count of it reports zero.
+        """
+        answered = result.get("outcome") in (RunOutcome.SUCCESS, RunOutcome.NO_RESULTS)
+        if not answered or not result.get("tool") or result.get("filter") is None:
+            return None
+        window = result.get("date_window")
+        date_window = (
+            DateWindow(date.fromisoformat(window["first_day"]), date.fromisoformat(window["last_day"]), window["phrase"])
+            if window
+            else None
+        )
+        return cls(result["tool"], result["filter"], date_window, broadened=result.get("broadened_from") is not None)
+
+
 @dataclass
 class _Run:
     """State shared by the steps of one agent run."""
@@ -1985,6 +2018,58 @@ class MunicipalAgent:
                 detail = self._with_coverage_note(run, outcome, detail)
         except _EXPECTED_FAILURES as failure:
             outcome, detail = _outcome_for_failure(failure), str(failure)
+        return self._finish(run, response, outcome, detail, broadened_from)
+
+    def count_follow_up(self, question: str, context: "QueryContext") -> Dict[str, Any]:
+        """
+        Count the records of an earlier validated query without an LLM call.
+
+        The count reuses the context's source, filter and resolved date window,
+        so the dates stay those of the earlier answer even if the clock has
+        moved on. The filter passes build_count_request again before sending.
+        """
+        budget = self.budget_factory()
+        print("=" * 80)
+        print("  TEMPESENSE: FOLLOW-UP COUNT")
+        print("=" * 80)
+        print(f"[INPUT QUERY]: \"{question}\"\n")
+        tool = self.registry.get(context.tool_name)
+        if tool is None:
+            raise ValueError(f"unknown tool in follow-up context: {context.tool_name!r}")
+        print("[STEP 1: REUSING THE PREVIOUS QUERY]")
+        print(f"  Target Service:   {tool.display_name}")
+        print(f"  Filter:           {context.filter_where}")
+        run = _Run(
+            question, tool, ArcGISClient(self.transport, budget), budget,
+            date_window=context.date_window, mode=AnswerMode.COUNT,
+        )
+        response: Optional[ArcGISCountResponse] = None
+        try:
+            if run.date_window is not None:
+                run.coverage = self._check_coverage(run)
+            if run.coverage is not None and run.coverage.status == CoverageStatus.OUTSIDE:
+                outcome, detail = RunOutcome.OUTSIDE_COVERAGE, run.coverage.summary
+            else:
+                response = self._dispatch_count(run, SimpleNamespace(where=context.filter_where))
+                scope = f" for {run.date_window.describe()}" if run.date_window is not None else ""
+                outcome = RunOutcome.SUCCESS
+                detail = self._with_coverage_note(
+                    run, outcome, f"The source reports {response.count} matching record(s){scope}."
+                )
+        except _EXPECTED_FAILURES as failure:
+            outcome, detail = _outcome_for_failure(failure), str(failure)
+        return self._finish(run, response, outcome, detail)
+
+    def _finish(
+        self,
+        run: "_Run",
+        response: Optional[Union[ArcGISResponse, ArcGISCountResponse]],
+        outcome: str,
+        detail: str,
+        broadened_from: Optional[ArcGISQueryRequest] = None,
+    ) -> Dict[str, Any]:
+        """Display the records or count, the grounded answer and the outcome, and build the result."""
+        tool = run.tool
         features = response.features if isinstance(response, ArcGISResponse) else []
         count = response.count if isinstance(response, ArcGISCountResponse) else None
 
@@ -2055,6 +2140,9 @@ class MunicipalAgent:
             "query": run.query,
             "tool": run.tool.name if run.tool is not None else None,
             "arguments": response.request.as_arguments() if response is not None else None,
+            # The validated filter without the date predicate; with tool and date_window
+            # it is the context a follow-up count reuses.
+            "filter": response.request.filter_where if response is not None else None,
             "record_count": len(features),
             "records": [feature["attributes"] for feature in features],
             "outcome": outcome,
