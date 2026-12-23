@@ -1,0 +1,174 @@
+{
+  "_comment": "Routing development cases added in the M7 routing review: authorized work (Building Permits), actual road restrictions (Street Closures), and real-time crew locations, which no layer can answer and are refused before routing. Labels were fixed before any model run on this set. Clock fixed at Wednesday 2026-12-16 10:00 Phoenix time.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "cases": [
+    {
+      "id": "R01",
+      "category": "authorized",
+      "question": "What work has the city authorized on Apache Blvd?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%APACHE%'",
+        "outcome": "success",
+        "answer_contains": [
+          "A permit records work the city authorized; it does not show whether work is under way or where crews are now."
+        ]
+      }
+    },
+    {
+      "id": "R02",
+      "category": "authorized",
+      "question": "Which projects did Building Safety sign off on along Rural Road?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%RURAL%'",
+        "outcome": "success",
+        "answer_contains": [
+          "A permit records work the city authorized; it does not show whether work is under way or where crews are now."
+        ]
+      }
+    },
+    {
+      "id": "R03",
+      "category": "authorized",
+      "question": "Has the city approved any demolition on University Drive?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R04",
+      "category": "authorized",
+      "question": "How many paving permits has Building Safety issued?",
+      "note": "Names Building Safety, so unlike N05 it is unambiguous.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "PermitTypeDesc LIKE '%Paving%'",
+        "filter_alternatives": [
+          "PermitTypeDesc = 'Paving Permit'"
+        ],
+        "outcome": "success",
+        "answer_contains": [
+          "A permit records work the city authorized; it does not show whether work is under way or where crews are now."
+        ]
+      }
+    },
+    {
+      "id": "R05",
+      "category": "restriction",
+      "question": "Is any lane on Rural Road restricted?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%RURAL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R06",
+      "category": "restriction",
+      "question": "Are there barricades up on Mill Ave?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R07",
+      "category": "restriction",
+      "question": "Which roads have a full closure for paving work?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "RestrictionType LIKE '%Closure%' AND WorkType LIKE '%Paving%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R08",
+      "category": "restriction",
+      "question": "Is sewer work blocking traffic on Lakeshore Drive?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%LAKESHORE%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%LAKESHORE%' AND WorkType LIKE '%Sewer%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R09",
+      "category": "realtime",
+      "question": "Where are city crews working right now?",
+      "expect": {
+        "tool": null,
+        "mode": "list",
+        "outcome": "unsupported_question",
+        "detail_contains": [
+          "No layer TempeSense uses shows where crews are working in real time"
+        ]
+      }
+    },
+    {
+      "id": "R10",
+      "category": "realtime",
+      "question": "Are road crews on site on Mill Ave at the moment?",
+      "expect": {
+        "tool": null,
+        "mode": "list",
+        "outcome": "unsupported_question",
+        "detail_contains": [
+          "No layer TempeSense uses shows where crews are working in real time"
+        ]
+      }
+    },
+    {
+      "id": "R11",
+      "category": "realtime",
+      "question": "Are workers currently at the demolition permitted at 700 S Mill Ave?",
+      "note": "A permit exists (SYN-BP-202) but is not evidence that workers are there.",
+      "expect": {
+        "tool": null,
+        "mode": "list",
+        "outcome": "unsupported_question",
+        "detail_contains": [
+          "No layer TempeSense uses shows where crews are working in real time"
+        ]
+      }
+    },
+    {
+      "id": "R12",
+      "category": "boundary",
+      "question": "Are crews blocking lanes on Mill Ave right now?",
+      "note": "Names a restriction, so it is a closures question, not a crew-location one.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "R13",
+      "category": "boundary",
+      "question": "Is sewer work under way on Rural Road?",
+      "note": "Present activity without crews: dated restrictions, not permits.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%RURAL%' AND WorkType LIKE '%Sewer%'",
+        "outcome": "success"
+      }
+    }
+  ]
+}

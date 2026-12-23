@@ -20,7 +20,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import (
     Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Protocol, Set, Tuple, Type, Union,
 )
@@ -28,6 +28,7 @@ from typing import (
 from dotenv import load_dotenv
 from dates_and_coverage import (
     PHOENIX,
+    CalendarDateFilter,
     CoverageAssessment,
     CoverageStatus,
     DateWindow,
@@ -827,6 +828,7 @@ class BaseMunicipalTool(abc.ABC):
     that the layer's time extent is the span for which it holds every record;
     only then can a run report confirmed coverage or skip the records query.
     record_id_field names the stable ID that answers cite for listed records.
+    answer_caveat, when set, ends every grounded answer from the tool.
     """
 
     name: str
@@ -836,9 +838,11 @@ class BaseMunicipalTool(abc.ABC):
     valid_schema_fields: Set[str]
     output_fields: FrozenSet[str]
     sortable_fields: FrozenSet[str]
-    date_filter: Optional[Union[InstantDateFilter, SpanDateFilter]] = None
+    date_filter: Optional[Union[InstantDateFilter, CalendarDateFilter, SpanDateFilter]] = None
     time_extent_confirms_coverage: bool = False
     record_id_field: Optional[str] = None
+    # A sentence every answer from this source carries, for what its records cannot show.
+    answer_caveat: Optional[str] = None
     args_schema: Type[BaseModel]
     system_prompt: str
     zero_records_hint: str
@@ -931,8 +935,11 @@ GENERAL_OFFENSES_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
 )
 
 
-class GeneralOffensesQueryArgs(BaseModel):
-    """Structured arguments for querying the City of Tempe General Offenses layer."""
+class ListingQueryArgs(BaseModel):
+    """
+    Structured query arguments shared by every tool. Subclasses set the default
+    projection; build_query_request validates every field against the tool.
+    """
 
     where: str = Field(
         default="1=1",
@@ -940,7 +947,7 @@ class GeneralOffensesQueryArgs(BaseModel):
     )
     # A string or a JSON array; element types and names are checked by normalize_out_fields.
     out_fields: Union[str, List[Any]] = Field(
-        default="PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+        default="*",
         description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
     )
     result_record_count: int = Field(
@@ -961,6 +968,15 @@ class GeneralOffensesQueryArgs(BaseModel):
         if not v or not isinstance(v, str) or not v.strip():
             return "OBJECTID DESC"
         return v.strip()
+
+
+class GeneralOffensesQueryArgs(ListingQueryArgs):
+    """Structured arguments for querying the City of Tempe General Offenses layer."""
+
+    out_fields: Union[str, List[Any]] = Field(
+        default="PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
+        description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
+    )
 
 
 class GeneralOffensesTool(BaseMunicipalTool):
@@ -1115,36 +1131,17 @@ STREET_CLOSURES_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
 )
 
 
-class StreetClosuresQueryArgs(BaseModel):
+class StreetClosuresQueryArgs(ListingQueryArgs):
     """Structured arguments for querying City of Tempe Active Street Closures & Barricades."""
 
-    where: str = Field(
-        default="1=1",
-        description="SQL-like WHERE clause filter strictly matching the verified schema.",
-    )
-    # A string or a JSON array; element types and names are checked by normalize_out_fields.
     out_fields: Union[str, List[Any]] = Field(
         default="PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
         description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
-    )
-    result_record_count: int = Field(
-        default=5,
-        ge=1,
-        le=MAX_RESULT_RECORD_COUNT,
-        description="Number of records to return (capped to prevent context overflow).",
     )
     order_by_fields: str = Field(
         default="OBJECTID DESC",
         description="Attribute and sort direction, typically OBJECTID DESC or StartDate DESC.",
     )
-
-    @field_validator("order_by_fields", mode="before")
-    @classmethod
-    def default_missing_order_by(cls, v: Any) -> Any:
-        """Fill in the default sort when none is given; build_query_request validates the fields."""
-        if not v or not isinstance(v, str) or not v.strip():
-            return "OBJECTID DESC"
-        return v.strip()
 
 
 class StreetClosuresTool(BaseMunicipalTool):
@@ -1154,7 +1151,9 @@ class StreetClosuresTool(BaseMunicipalTool):
     display_name = "City of Tempe Active Street Closures & Barricades"
     description = (
         "Active street closures, construction barricades, traffic restrictions, "
-        "lane closures, and roadway work permits across Tempe corridors."
+        "and lane closures across Tempe corridors: whether a road or lane is "
+        "actually closed or restricted, and when. Each record is the traffic-control "
+        "permit behind one restriction."
     )
     endpoint = TEMPE_STREET_CLOSURES_ENDPOINT
     valid_schema_fields = STREET_CLOSURES_VALID_FIELDS
@@ -1240,6 +1239,201 @@ class StreetClosuresTool(BaseMunicipalTool):
 
 
 # ==============================================================================
+# Service 3: Permits Issued by Building Safety (Open Data)
+# ==============================================================================
+TEMPE_BUILDING_PERMITS_ENDPOINT = (
+    "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/"
+    "building_permits/FeatureServer/0/query"
+)
+
+BUILDING_PERMITS_VALID_FIELDS: Set[str] = {
+    "OBJECTID",
+    "PermitNum",
+    "Description",
+    "AppliedDate",
+    "AppliedDateDtm",
+    "IssuedDate",
+    "IssuedDateDtm",
+    "CompletedDate",
+    "CompletedDateDtm",
+    "Type",
+    "StatusCurrent",
+    "OriginalAddress1",
+    "OriginalAddress2",
+    "OriginalCity",
+    "OriginalState",
+    "OriginalZip",
+    "PermitClass",
+    "PermitType",
+    "PermitTypeDesc",
+    "StatusDate",
+    "StatusDateDtm",
+    "TotalSqFt",
+    "Latitude",
+    "Longitude",
+    "EstProjectCost",
+    "HousingUnits",
+    "ContractorCompanyName",
+    "ContractorLicNum",
+    "ExpiresDate",
+    "ExpiresDateDtm",
+    "COIssuedDate",
+    "COIssuedDateDtm",
+    "VoidDate",
+    "VoidDateDtm",
+    "ProjectName",
+    "Fee",
+    "ContractorPhone",
+    "ContractorAddress1",
+    "ContractorAddress2",
+    "ContractorCity",
+    "ContractorState",
+    "ContractorZip",
+    "ContractorEmail",
+    "Zone",
+}
+
+# Allowlist for projections and filters. It leaves out the restricted
+# coordinates, the contractors' contact details, and the text copies of the
+# date fields (AppliedDate, IssuedDate, ...), so date questions go through the
+# typed date filter rather than string comparisons the agent cannot check.
+BUILDING_PERMITS_OUTPUT_FIELDS: FrozenSet[str] = frozenset({
+    "OBJECTID",
+    "PermitNum",
+    "Description",
+    "AppliedDateDtm",
+    "IssuedDateDtm",
+    "CompletedDateDtm",
+    "ExpiresDateDtm",
+    "Type",
+    "StatusCurrent",
+    "OriginalAddress1",
+    "OriginalZip",
+    "PermitClass",
+    "PermitType",
+    "PermitTypeDesc",
+    "ProjectName",
+    "TotalSqFt",
+    "EstProjectCost",
+    "HousingUnits",
+})
+
+BUILDING_PERMITS_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
+    {"OBJECTID", "IssuedDateDtm", "AppliedDateDtm", "PermitNum"}
+)
+
+
+class BuildingPermitsQueryArgs(ListingQueryArgs):
+    """Structured arguments for querying City of Tempe permits issued by Building Safety."""
+
+    out_fields: Union[str, List[Any]] = Field(
+        default="PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+        description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
+    )
+    order_by_fields: str = Field(
+        default="OBJECTID DESC",
+        description="Attribute and sort direction, typically OBJECTID DESC or IssuedDateDtm DESC.",
+    )
+
+
+class BuildingPermitsTool(BaseMunicipalTool):
+    """Tool implementation for permits issued by the City of Tempe Building Safety Division."""
+
+    name = "query_tempe_building_permits"
+    display_name = "City of Tempe Permits Issued by Building Safety"
+    description = (
+        "Building, demolition, remodel, paving, sewer, water and other permits issued "
+        "by Building Safety: what work the city authorized at an address, its permit "
+        "type and status, and when it was issued. It does not say whether a road or "
+        "lane is closed."
+    )
+    endpoint = TEMPE_BUILDING_PERMITS_ENDPOINT
+    valid_schema_fields = BUILDING_PERMITS_VALID_FIELDS
+    output_fields = BUILDING_PERMITS_OUTPUT_FIELDS
+    sortable_fields = BUILDING_PERMITS_SORTABLE_FIELDS
+    # A date question means the issue date. IssuedDateDtm is a calendar day with
+    # no time zone, stored as midnight UTC; it is never null in the live layer.
+    date_filter = CalendarDateFilter("IssuedDateDtm", meaning="issue date")
+    record_id_field = "PermitNum"
+    # A permit is never evidence that work is happening: it records authorization only.
+    answer_caveat = (
+        "A permit records work the city authorized; it does not show whether work is "
+        "under way or where crews are now."
+    )
+    args_schema = BuildingPermitsQueryArgs
+    zero_records_hint = (
+        "Explore alternative candidate possibilities: "
+        "(1) Search the street's root name without the house number or suffix (e.g., OriginalAddress1 LIKE '%UNIVERSITY%'). "
+        "(2) Relax Type or PermitTypeDesc to a shorter LIKE pattern, or drop it and keep the address. "
+        "(3) Check ProjectName or Description for the place or project name."
+    )
+    system_prompt = (
+        "You are an autonomous municipal query agent for the City of Tempe ArcGIS REST API.\n"
+        "Your objective is to translate natural language inquiries about building, demolition, remodel, "
+        "paving, sewer and other construction permits issued by Building Safety into grounded queries "
+        "strictly matching the verified City of Tempe schema while preventing hallucinations.\n\n"
+        "VALID SCHEMA FIELDS:\n"
+        "- PermitNum: Unique permit number (e.g. PermitNum = 'BP261234').\n"
+        "- OriginalAddress1: Street address in uppercase with abbreviated suffix, e.g. '1200 E UNIVERSITY DR', '400 S MILL AVE'.\n"
+        "    * Match a street with LIKE on its uppercase root name: OriginalAddress1 LIKE '%UNIVERSITY%'\n"
+        "    * Match one address with its number, direction and root: OriginalAddress1 LIKE '%1200 E UNIVERSITY%'\n"
+        "- OriginalZip: ZIP code as text, e.g. OriginalZip = '85281'.\n"
+        "- Type: Kind of work, e.g. 'Demolition', 'Tenant Improvement', 'Pool', 'Grading', 'New Multi-Family', "
+        "'New Single Family Residential', 'New Commercial', 'Residential Addition/Alteration/Remodel', "
+        "'Commercial Addition/Alteration', 'Mechanical, Electrical, Plumbing', 'Single Family Repair/Replace/Upgrade', "
+        "'Water Sewer', 'Fire Sprinklers', 'Other'. Match with LIKE, e.g. Type LIKE '%Demolition%'.\n"
+        "- PermitTypeDesc: Permit program, e.g. 'Building Permit', 'Paving Permit', 'Sewer Permit', 'Water Permit', "
+        "'Drainage Permit', 'Street Lights Permit', 'Underground Fire Permit', 'Single Family Residential Permit'.\n"
+        "- StatusCurrent: e.g. 'Applied', 'Issued', 'Finaled', 'Closed', 'Expired', 'Revoked'.\n"
+        "    * 'Issued' in a question ('permits issued today', 'issued on Mill Ave') means the permit was issued, "
+        "not its current status: do not filter StatusCurrent for it. Filter StatusCurrent only when the user asks "
+        "about status, e.g. 'expired permits' or 'permits still open'.\n"
+        "- ProjectName: Optional project name, often empty.\n"
+        "- Description: Free-text description of the work.\n"
+        "- IssuedDateDtm, AppliedDateDtm: Dates. Never filter on them; date windows are applied automatically.\n\n"
+        "SEARCH STRATEGY:\n"
+        "1. If a street is mentioned, filter OriginalAddress1 LIKE '%ROOT%' with the street's root name.\n"
+        "2. If a kind of work is mentioned (demolition, remodel, pool, apartments), filter Type LIKE '%...%'.\n"
+        "3. If a permit program is mentioned (paving, sewer, water), filter PermitTypeDesc LIKE '%...%'.\n"
+        "4. If no specific filter applies, default to '1=1'.\n\n"
+        "ANTI-HALLUCINATION RULES:\n"
+        "- ONLY use fields listed in the VALID SCHEMA FIELDS above. NEVER use 'Address', 'Street', 'PermitNumber', 'City', or 'Status'.\n"
+        "- order_by_fields: ALWAYS use 'OBJECTID DESC' or 'IssuedDateDtm DESC'. Default to 'OBJECTID DESC'.\n"
+        "- out_fields: omit it to use the default fields, or give a comma-separated string or JSON array of field names.\n"
+        "- Output strictly a JSON object with keys: where, out_fields, result_record_count, order_by_fields."
+    )
+
+    def display_records(self, features: List[Dict[str, Any]]) -> None:
+        """Formats and displays retrieved permit records in a clean table."""
+        if not features:
+            print("  No matching records returned by the City of Tempe endpoint.")
+            return
+
+        print(f"  Retrieved {len(features)} record(s):\n")
+        header = f"  | {'Permit #':<12} | {'Issued':<10} | {'Address':<26} | {'Type':<26} | {'Status':<9} |"
+        divider = f"  | {'-' * 12} | {'-' * 10} | {'-' * 26} | {'-' * 26} | {'-' * 9} |"
+        print(header)
+        print(divider)
+
+        for feat in features:
+            attrs = feat.get("attributes", {})
+            permit = str(attrs.get("PermitNum") or "N/A")[:12]
+            issued = _utc_calendar_day(attrs.get("IssuedDateDtm"))
+            address = str(attrs.get("OriginalAddress1") or "N/A")[:26]
+            work = str(attrs.get("Type") or attrs.get("PermitTypeDesc") or "N/A")[:26]
+            status = str(attrs.get("StatusCurrent") or "Unknown")[:9]
+            print(f"  | {permit:<12} | {issued:<10} | {address:<26} | {work:<26} | {status:<9} |")
+
+
+def _utc_calendar_day(epoch_ms: Any) -> str:
+    """The calendar day of a date-only field stored as midnight UTC, or 'N/A'."""
+    if not isinstance(epoch_ms, (int, float)) or isinstance(epoch_ms, bool):
+        return "N/A"
+    return datetime.fromtimestamp(epoch_ms / 1000, tz=timezone.utc).date().isoformat()
+
+
+
+# ==============================================================================
 # Tool Registry Pattern
 # ==============================================================================
 class ToolRegistry:
@@ -1288,6 +1482,7 @@ def build_default_tool_registry() -> ToolRegistry:
     registry = ToolRegistry()
     registry.register(GeneralOffensesTool(), is_default=True)
     registry.register(StreetClosuresTool())
+    registry.register(BuildingPermitsTool())
     return registry
 
 
@@ -1449,6 +1644,37 @@ def _grouped_count_message(question: str, phrase: str) -> str:
     )
 
 
+# Where crews are at this moment is not in any layer: closures are scheduled
+# restrictions and permits are authorizations. A question that also names a
+# restriction ("are crews blocking lanes right now?") is about the restriction
+# and goes to Street Closures instead.
+_CREW_WORD = re.compile(r"\b(?:crews?|workers?|workmen)\b", re.IGNORECASE)
+_PRESENCE_NOW = re.compile(
+    r"\b(?:right\s+now|currently|at\s+the\s+moment|at\s+this\s+moment|as\s+we\s+speak|"
+    r"real[-\s]?time|on[-\s]site)\b",
+    re.IGNORECASE,
+)
+_RESTRICTION_WORD = re.compile(
+    r"\b(?:clos(?:e|ed|ing|ure|ures)|block(?:s|ed|ing)?|lanes?|barricades?|detours?|restrict(?:ed|ion|ions)?)\b",
+    re.IGNORECASE,
+)
+REALTIME_CREW_MESSAGE = (
+    "No layer TempeSense uses shows where crews are working in real time. Street Closures lists "
+    "scheduled lane and road restrictions with their dates, and Building Permits lists work the city "
+    "authorized; neither shows that crews are on site now. Ask, for example, "
+    "\"Which lanes are closed on Mill Ave today?\" or \"What permits were issued on Mill Ave?\""
+)
+
+
+def asks_for_realtime_crew_location(question: str) -> bool:
+    """True when a question asks where crews are, or whether they are on site, at this moment."""
+    return bool(
+        _CREW_WORD.search(question)
+        and _PRESENCE_NOW.search(question)
+        and not _RESTRICTION_WORD.search(question)
+    )
+
+
 def grounded_answer(
     tool: "BaseMunicipalTool",
     response: Union[ArcGISResponse, ArcGISCountResponse],
@@ -1467,10 +1693,12 @@ def grounded_answer(
     request = response.request
     scope = _filter_text(request.filter_where)
     if request.date_window is not None:
-        scope += f" for {request.date_window.describe()}, Phoenix time"
+        scope += f" for {request.date_window.describe()}, {tool.date_filter.label}"
     sentences = _listing_sentences(tool, response, scope, broadened_from)
     if coverage is not None:
         sentences.append(_coverage_sentence(coverage))
+    if tool.answer_caveat:
+        sentences.append(tool.answer_caveat)
     return " ".join(sentences)
 
 
@@ -1482,9 +1710,11 @@ def _count_answer(
     filter_text = "none (all records)" if request.filter_where == "1 = 1" else request.filter_where
     sentences = [f"{tool.display_name} reports {response.count} matching {noun}.", f"Filter: {filter_text}."]
     if request.date_window is not None:
-        sentences.append(f"Dates: {request.date_window.describe()}, Phoenix time.")
+        sentences.append(f"Dates: {request.date_window.describe()}, {tool.date_filter.label}.")
     if coverage is not None and coverage.unconfirmed_days:
         sentences.append(f"Coverage for {coverage.unconfirmed_days} is unconfirmed, so the total may be incomplete.")
+    if tool.answer_caveat:
+        sentences.append(tool.answer_caveat)
     return " ".join(sentences)
 
 
@@ -1624,10 +1854,14 @@ class MunicipalAgent:
             "ROUTING RULES:\n"
             "1. If the inquiry relates to crime, police reports, theft, burglary, assault, public safety, "
             "or general offenses, select 'query_tempe_general_offenses'.\n"
-            "2. If the inquiry relates to road closures, street barricades, traffic restrictions, lane closures, "
-            "or construction on streets, select 'query_tempe_street_closures'.\n"
-            "3. You must output strictly a JSON object with keys: 'tool_name' and 'reasoning'.\n"
-            "4. 'tool_name' must exactly match one of the available tool names."
+            "2. If the inquiry asks whether a road or lane is closed, blocked or restricted, or about barricades, "
+            "detours or traffic restrictions, select 'query_tempe_street_closures', even when it mentions construction. "
+            "Also select it when the inquiry asks where work is happening now or is under way: restrictions are dated, "
+            "while a permit only shows that work was authorized.\n"
+            "3. If the inquiry asks what work was permitted, approved or authorized, or about building, demolition, "
+            "remodel, paving or sewer permits at an address or on a street, select 'query_tempe_building_permits'.\n"
+            "4. You must output strictly a JSON object with keys: 'tool_name' and 'reasoning'.\n"
+            "5. 'tool_name' must exactly match one of the available tool names."
         )
         messages = [
             {"role": "system", "content": routing_prompt},
@@ -1647,14 +1881,25 @@ class MunicipalAgent:
     def _heuristic_route(self, user_query: str) -> str:
         """Rule-based heuristic fallback for offline testing or transient LLM connectivity issues."""
         q_lower = user_query.lower()
+        # Closure words win over permit words: "is Mill closed for permitted work?"
+        # asks about the road. Permit words include explicit Building Safety and
+        # approval wording. Bare "construction" means street work unless a permit
+        # word is present.
         closure_keywords = {
             "closure", "closures", "closed", "barricade", "barricades",
-            "traffic", "roadway", "lane", "detour", "construction", "street restriction"
+            "traffic", "roadway", "lane", "detour", "street restriction"
         }
-        for kw in closure_keywords:
-            if kw in q_lower:
-                if self.registry.get("query_tempe_street_closures"):
-                    return "query_tempe_street_closures"
+        permit_keywords = {
+            "permit", "demolition", "remodel", "building safety",
+            "approv", "authoriz", "sign off", "signed off",
+        }
+        for keywords, tool_name in (
+            (closure_keywords, "query_tempe_street_closures"),
+            (permit_keywords, "query_tempe_building_permits"),
+            ({"construction"}, "query_tempe_street_closures"),
+        ):
+            if any(kw in q_lower for kw in keywords) and self.registry.get(tool_name):
+                return tool_name
 
         return self.registry.get_default_tool().name
 
@@ -1715,6 +1960,8 @@ class MunicipalAgent:
         grouping = grouped_count_phrase(user_query)
         if grouping is not None:
             return self._refuse_grouped_count(user_query, explicit_tool_name, budget, grouping)
+        if asks_for_realtime_crew_location(user_query):
+            return self._refuse_realtime_crew_question(user_query, explicit_tool_name, budget)
 
         tool = self._select_tool(user_query, explicit_tool_name, budget)
         print(f"  Target Service:   {tool.display_name}")
@@ -1774,6 +2021,22 @@ class MunicipalAgent:
         print(f"  Answer Mode:      {AnswerMode.GROUPED_COUNT} (refused before routing)")
         run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget, mode=AnswerMode.GROUPED_COUNT)
         outcome, detail = RunOutcome.UNSUPPORTED_QUESTION, _grouped_count_message(user_query, phrase)
+        self._print_outcome(run, None, outcome, detail)
+        return self._result(run, None, outcome, detail)
+
+    def _refuse_realtime_crew_question(
+        self, user_query: str, explicit_tool_name: Optional[str], budget: RunBudget
+    ) -> Dict[str, Any]:
+        """End a question about where crews are right now before routing: no layer can answer it."""
+        print("[STEP 1: PERCEPTION & INTENT MAPPING]")
+        tool = self.registry.get(explicit_tool_name) if explicit_tool_name else None
+        if tool is not None:
+            print(f"  Explicit Tool:    {tool.name}")
+        print("  Real-time crew locations are not in any source (refused before routing)")
+        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget)
+        if is_count_question(user_query):
+            run.mode = AnswerMode.COUNT
+        outcome, detail = RunOutcome.UNSUPPORTED_QUESTION, REALTIME_CREW_MESSAGE
         self._print_outcome(run, None, outcome, detail)
         return self._result(run, None, outcome, detail)
 
@@ -1997,7 +2260,7 @@ class MunicipalAgent:
         print(f"  Outcome:          {outcome}")
         print(f"  Detail:           {detail}")
         if run.date_window is not None:
-            print(f"  Dates:            {run.date_window.describe()}, Phoenix time")
+            print(f"  Dates:            {run.date_window.describe()}, {run.tool.date_filter.label}")
         if run.coverage is not None:
             print(f"  Coverage:         {run.coverage.status}")
         print(f"  LLM calls:        {run.budget.llm_calls} of {run.budget.max_llm_calls}")

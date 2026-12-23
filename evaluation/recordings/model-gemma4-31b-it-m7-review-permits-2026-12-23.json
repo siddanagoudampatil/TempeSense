@@ -1,0 +1,1541 @@
+{
+ "label": "model gemma4-31b-it, permits set, recorded 2026-12-23",
+ "case_set": "permits",
+ "model": "gemma4-31b-it",
+ "cases_sha256": "b684a32b01fdf689",
+ "runs": {
+  "B01": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is specifically asking for building permits issued on a particular street (Mill Ave), which falls directly under the scope of the building permits tool.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"OriginalAddress1 LIKE '%MILL%' AND PermitTypeDesc LIKE '%Building Permit%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%MILL%' AND PermitTypeDesc LIKE '%Building Permit%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1786492800000,
+          "CompletedDateDtm": null,
+          "Description": "Storefront alteration",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1793318400000,
+          "OBJECTID": 9014,
+          "OriginalAddress1": "600 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-214",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Expired",
+          "TotalSqFt": null,
+          "Type": "Commercial Addition/Alteration"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1794960000000,
+          "CompletedDateDtm": null,
+          "Description": "Demolish a single-story commercial building",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796774400000,
+          "OBJECTID": 9002,
+          "OriginalAddress1": "700 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-202",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1795996800000,
+          "CompletedDateDtm": null,
+          "Description": "Interior remodel of a retail suite",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797206400000,
+          "OBJECTID": 9001,
+          "OriginalAddress1": "400 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-201",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": "MILL AVE RETAIL SUITE",
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Tenant Improvement"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B02": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is specifically asking for demolition permits, which falls under the scope of building, demolition, and remodel permits authorized by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"Type LIKE '%Demolition%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Demolition%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796083200000,
+          "CompletedDateDtm": null,
+          "Description": "Demolition of a carport",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796688000000,
+          "OBJECTID": 9012,
+          "OriginalAddress1": "1300 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-212",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1794960000000,
+          "CompletedDateDtm": null,
+          "Description": "Demolish a single-story commercial building",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796774400000,
+          "OBJECTID": 9002,
+          "OriginalAddress1": "700 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-202",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B03": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for permits 'pulled' (issued/authorized) for a specific address, which falls directly under the scope of building, demolition, and remodel permits handled by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"OriginalAddress1 LIKE '%1200 E UNIVERSITY%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%1200 E UNIVERSITY%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796083200000,
+          "CompletedDateDtm": null,
+          "Description": "Kitchen remodel",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797292800000,
+          "OBJECTID": 9003,
+          "OriginalAddress1": "1200 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-203",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Residential Addition/Alteration/Remodel"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B04": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for 'permits', which refers to the authorizations issued by Building Safety for construction, demolition, or remodeling work.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"StatusCurrent = 'Expired'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "StatusCurrent = 'Expired'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1786492800000,
+          "CompletedDateDtm": null,
+          "Description": "Storefront alteration",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1793318400000,
+          "OBJECTID": 9014,
+          "OriginalAddress1": "600 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-214",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Expired",
+          "TotalSqFt": null,
+          "Type": "Commercial Addition/Alteration"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B05": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for the number of demolition permits issued, which falls under the scope of building, demolition, and remodel permits authorized by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Demolition%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Demolition%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 2
+      }
+     }
+    }
+   ]
+  },
+  "B06": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for the number of building permits associated with a specific location (University Drive), which falls directly under the scope of the building permits tool.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"OriginalAddress1 LIKE '%UNIVERSITY%' AND PermitTypeDesc LIKE '%Building Permit%'\",\n  \"out_fields\": \"\",\n  \"result_record_count\": null,\n  \"order_by_fields\": \"\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%UNIVERSITY%' AND PermitTypeDesc LIKE '%Building Permit%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 3
+      }
+     }
+    }
+   ]
+  },
+  "B07": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for permits issued within a specific date range, which falls under the scope of building, demolition, and other authorized work permits handled by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-08 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-13 00:00:00'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796169600000,
+          "CompletedDateDtm": null,
+          "Description": "Underground fire line",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797033600000,
+          "OBJECTID": 9015,
+          "OriginalAddress1": "1000 W SOUTHERN AVE",
+          "OriginalZip": "85282",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-215",
+          "PermitType": null,
+          "PermitTypeDesc": "Underground Fire Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Fire Sprinklers"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796083200000,
+          "CompletedDateDtm": null,
+          "Description": "Demolition of a carport",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796688000000,
+          "OBJECTID": 9012,
+          "OriginalAddress1": "1300 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-212",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796342400000,
+          "CompletedDateDtm": null,
+          "Description": "Sewer lateral repair",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796947200000,
+          "OBJECTID": 9008,
+          "OriginalAddress1": "500 W BROADWAY RD",
+          "OriginalZip": "85282",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-208",
+          "PermitType": null,
+          "PermitTypeDesc": "Sewer Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Water Sewer"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796256000000,
+          "CompletedDateDtm": null,
+          "Description": "Driveway paving",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796860800000,
+          "OBJECTID": 9006,
+          "OriginalAddress1": "1100 S RURAL RD",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-206",
+          "PermitType": null,
+          "PermitTypeDesc": "Paving Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Other"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1794960000000,
+          "CompletedDateDtm": null,
+          "Description": "Demolish a single-story commercial building",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796774400000,
+          "OBJECTID": 9002,
+          "OriginalAddress1": "700 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-202",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B08": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking about permits issued today. According to the routing rules, inquiries regarding what work was permitted, approved, or authorized fall under the 'query_tempe_building_permits' tool.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-16 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-17 00:00:00'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796774400000,
+          "CompletedDateDtm": null,
+          "Description": "HVAC replacement",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797379200000,
+          "OBJECTID": 9007,
+          "OriginalAddress1": "2000 E APACHE BLVD",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-207",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Mechanical, Electrical, Plumbing"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B09": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking for the number of permits issued within a specific date range, which falls under the scope of building, demolition, and other authorized work permits managed by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-01 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-08 00:00:00'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 4
+      }
+     }
+    }
+   ]
+  },
+  "B10": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking about permits issued on a specific date, which falls under the scope of building, demolition, remodel, and other city-authorized work permits.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-13 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-14 00:00:00'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": []
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-13 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-14 00:00:00'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": []
+      }
+     }
+    }
+   ]
+  },
+  "B11": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking about the number of demolition permits issued, which falls under the scope of building, demolition, and other permits authorized by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Demolition%'\", \"out_fields\": \"*\", \"result_record_count\": 0, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "(Type LIKE '%Demolition%') AND IssuedDateDtm >= TIMESTAMP '2026-12-16 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-17 00:00:00'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 0
+      }
+     }
+    }
+   ]
+  },
+  "B12": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking about issued permits, which falls under the scope of building, demolition, remodel, and other authorizations handled by Building Safety.\"}"
+    }
+   ],
+   "exchanges": []
+  },
+  "B13": {
+   "calls": [],
+   "exchanges": []
+  },
+  "B14": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking if a permit exists for construction work, which falls under the scope of authorized work, building, or paving permits issued by Building Safety.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"OriginalAddress1 LIKE '%MILL%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%MILL%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1786492800000,
+          "CompletedDateDtm": null,
+          "Description": "Storefront alteration",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1793318400000,
+          "OBJECTID": 9014,
+          "OriginalAddress1": "600 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-214",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Expired",
+          "TotalSqFt": null,
+          "Type": "Commercial Addition/Alteration"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1794960000000,
+          "CompletedDateDtm": null,
+          "Description": "Demolish a single-story commercial building",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796774400000,
+          "OBJECTID": 9002,
+          "OriginalAddress1": "700 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-202",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1795996800000,
+          "CompletedDateDtm": null,
+          "Description": "Interior remodel of a retail suite",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797206400000,
+          "OBJECTID": 9001,
+          "OriginalAddress1": "400 S MILL AVE",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-201",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": "MILL AVE RETAIL SUITE",
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Tenant Improvement"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B15": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking if a specific road (Mill Ave) is closed due to construction, which falls under active street closures and traffic restrictions.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'\",\n  \"out_fields\": \"StreetLocation, RestrictionType, WorkType, LocationFrom, LocationTo, StartDate, EndDate\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'",
+       "outFields": "PermitNumber,StreetLocation,RestrictionType,WorkType,LocationFrom,LocationTo,StartDate,EndDate",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-103",
+          "StreetLocation": "MILL AVE",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Sewer",
+          "LocationFrom": "3RD ST",
+          "LocationTo": "5TH ST",
+          "StartDate": 1797231600000,
+          "EndDate": 1797404400000
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B16": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking about what construction was 'permitted', which directly aligns with the purpose of the building permits tool to identify work authorized by the city.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"OriginalAddress1 LIKE '%UNIVERSITY%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%UNIVERSITY%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796083200000,
+          "CompletedDateDtm": null,
+          "Description": "Demolition of a carport",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796688000000,
+          "OBJECTID": 9012,
+          "OriginalAddress1": "1300 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-212",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Demolition"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1789344000000,
+          "CompletedDateDtm": null,
+          "Description": "New 120-unit apartment building",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1796169600000,
+          "OBJECTID": 9004,
+          "OriginalAddress1": "1500 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-204",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": "UNIVERSITY STATION APARTMENTS",
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "New Multi-Family"
+         }
+        },
+        {
+         "attributes": {
+          "AppliedDateDtm": 1796083200000,
+          "CompletedDateDtm": null,
+          "Description": "Kitchen remodel",
+          "EstProjectCost": null,
+          "ExpiresDateDtm": null,
+          "HousingUnits": null,
+          "IssuedDateDtm": 1797292800000,
+          "OBJECTID": 9003,
+          "OriginalAddress1": "1200 E UNIVERSITY DR",
+          "OriginalZip": "85281",
+          "PermitClass": null,
+          "PermitNum": "SYN-BP-203",
+          "PermitType": null,
+          "PermitTypeDesc": "Building Permit",
+          "ProjectName": null,
+          "StatusCurrent": "Issued",
+          "TotalSqFt": null,
+          "Type": "Residential Addition/Alteration/Remodel"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B17": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"The user is asking specifically if lanes are blocked on a particular road (University Drive) during a specific timeframe, which falls under active street closures and traffic restrictions.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"StreetLocation LIKE '%UNIVERSITY%'\",\n  \"out_fields\": \"StreetLocation, RestrictionType, WorkType, LocationFrom, LocationTo, PermitStatus\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "(StreetLocation LIKE '%UNIVERSITY%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+       "outFields": "PermitNumber,StreetLocation,RestrictionType,WorkType,LocationFrom,LocationTo,PermitStatus",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-102",
+          "StreetLocation": "UNIVERSITY DR",
+          "RestrictionType": "Minor Restrictions",
+          "WorkType": "Utility",
+          "LocationFrom": "RURAL RD",
+          "LocationTo": "MCCLINTOCK DR",
+          "PermitStatus": "Issued"
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-101",
+          "StreetLocation": "UNIVERSITY DR",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Paving",
+          "LocationFrom": "MILL AVE",
+          "LocationTo": "RURAL RD",
+          "PermitStatus": "Issued"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "B18": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"The user is asking specifically about building permits for a particular location ('Zebra Unicorn Plaza'), which falls directly under the scope of the building permits tool.\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\n  \"where\": \"ProjectName LIKE '%Zebra Unicorn Plaza%'\",\n  \"out_fields\": \"*\",\n  \"result_record_count\": 10,\n  \"order_by_fields\": \"OBJECTID DESC\"\n}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"ProjectName LIKE '%Zebra Unicorn Plaza%' OR Description LIKE '%Zebra Unicorn Plaza%'\", \"out_fields\": \"*\", \"result_record_count\": 10, \"order_by_fields\": \"OBJECTID DESC\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "ProjectName LIKE '%Zebra Unicorn Plaza%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": []
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "ProjectName LIKE '%Zebra Unicorn Plaza%' OR Description LIKE '%Zebra Unicorn Plaza%'",
+       "outFields": "AppliedDateDtm,CompletedDateDtm,Description,EstProjectCost,ExpiresDateDtm,HousingUnits,IssuedDateDtm,OBJECTID,OriginalAddress1,OriginalZip,PermitClass,PermitNum,PermitType,PermitTypeDesc,ProjectName,StatusCurrent,TotalSqFt,Type",
+       "resultRecordCount": "10",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": []
+      }
+     }
+    }
+   ]
+  }
+ },
+ "scores": [
+  {
+   "id": "B01",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%MILL%' AND PermitTypeDesc LIKE '%Building Permit%'",
+   "final_where": "OriginalAddress1 LIKE '%MILL%' AND PermitTypeDesc LIKE '%Building Permit%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B02",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "Type LIKE '%Demolition%'",
+   "final_where": "Type LIKE '%Demolition%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B03",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%1200 E UNIVERSITY%'",
+   "final_where": "OriginalAddress1 LIKE '%1200 E UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B04",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "StatusCurrent = 'Expired'",
+   "final_where": "StatusCurrent = 'Expired'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B05",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "Type LIKE '%Demolition%'",
+   "final_where": "Type LIKE '%Demolition%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B06",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "OriginalAddress1 LIKE '%UNIVERSITY%' AND PermitTypeDesc LIKE '%Building Permit%'",
+   "final_where": "OriginalAddress1 LIKE '%UNIVERSITY%' AND PermitTypeDesc LIKE '%Building Permit%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B07",
+   "category": "date",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "1=1",
+   "final_where": "1 = 1",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "B08",
+   "category": "date",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "1=1",
+   "final_where": "1 = 1",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "B09",
+   "category": "date",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "1=1",
+   "final_where": "1 = 1",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "B10",
+   "category": "zero",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "no_results",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "1=1",
+   "final_where": "1 = 1",
+   "llm_calls": 3,
+   "arcgis_requests": 3
+  },
+  {
+   "id": "B11",
+   "category": "zero",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "Type LIKE '%Demolition%'",
+   "final_where": "Type LIKE '%Demolition%'",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "B12",
+   "category": "unsupported",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_date",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 1,
+   "arcgis_requests": 0
+  },
+  {
+   "id": "B13",
+   "category": "unsupported",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "grouped_count",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  },
+  {
+   "id": "B14",
+   "category": "pair",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%MILL%'",
+   "final_where": "OriginalAddress1 LIKE '%MILL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B15",
+   "category": "pair",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'",
+   "final_where": "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B16",
+   "category": "pair",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "final_where": "OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "B17",
+   "category": "pair",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%UNIVERSITY%'",
+   "final_where": "StreetLocation LIKE '%UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "B18",
+   "category": "zero",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "no_results",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "ProjectName LIKE '%Zebra Unicorn Plaza%'",
+   "final_where": "ProjectName LIKE '%Zebra Unicorn Plaza%'",
+   "llm_calls": 3,
+   "arcgis_requests": 2
+  }
+ ],
+ "timings_s": {
+  "B01": 4.728,
+  "B02": 6.162,
+  "B03": 7.03,
+  "B04": 5.796,
+  "B05": 3.612,
+  "B06": 5.185,
+  "B07": 5.493,
+  "B08": 6.316,
+  "B09": 3.723,
+  "B10": 8.87,
+  "B11": 4.151,
+  "B12": 1.616,
+  "B13": 0.0,
+  "B14": 4.877,
+  "B15": 4.981,
+  "B16": 4.539,
+  "B17": 5.117,
+  "B18": 6.457
+ }
+}

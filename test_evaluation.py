@@ -35,9 +35,13 @@ from run_municipal_agent import (
 
 CASES = {case["id"]: case for case in load_cases()}
 PARAPHRASES = {case["id"]: case for case in load_cases("paraphrase")}
-ALL_CASES = {**CASES, **PARAPHRASES}
+PERMIT_CASES = {case["id"]: case for case in load_cases("permits")}
+PERMIT_PARAPHRASES = {case["id"]: case for case in load_cases("permits-paraphrase")}
+ROUTING_CASES = {case["id"]: case for case in load_cases("routing")}
+ALL_CASES = {**CASES, **PARAPHRASES, **PERMIT_CASES, **PERMIT_PARAPHRASES, **ROUTING_CASES}
 TOOLS = {tool.name: tool for tool in build_default_tool_registry().list_tools()}
 OFFENSES, CLOSURES = "query_tempe_general_offenses", "query_tempe_street_closures"
+PERMITS = "query_tempe_building_permits"
 
 
 def run_scripted(case_id, replies):
@@ -70,6 +74,28 @@ def test_paraphrase_set_is_separate_from_the_development_set():
     assert not {case["question"].lower() for case in PARAPHRASES.values()} & development_questions
 
 
+def test_permits_sets_cover_listings_counts_zero_matches_and_road_pairs():
+    assert 15 <= len(PERMIT_CASES) <= 20 and 6 <= len(PERMIT_PARAPHRASES) <= 10
+    assert {c["category"] for c in PERMIT_CASES.values()} == {"listing", "count", "date", "zero", "unsupported", "pair"}
+    assert {c["expect"]["outcome"] for c in PERMIT_CASES.values()} >= {"success", "no_results", "unsupported_date", "unsupported_question"}
+    pairs = [c for c in PERMIT_CASES.values() if c["category"] == "pair"]
+    assert {c["expect"]["tool"] for c in pairs} == {PERMITS, CLOSURES}
+    assert not set(PERMIT_PARAPHRASES) & set(PERMIT_CASES)
+    development_questions = {c["question"].lower() for c in PERMIT_CASES.values()}
+    assert not {c["question"].lower() for c in PERMIT_PARAPHRASES.values()} & development_questions
+
+
+def test_routing_set_separates_authorized_work_restrictions_and_crew_locations():
+    by_category = {}
+    for case in ROUTING_CASES.values():
+        by_category.setdefault(case["category"], []).append(case["expect"])
+    assert set(by_category) == {"authorized", "restriction", "realtime", "boundary"}
+    assert {e["tool"] for e in by_category["authorized"]} == {PERMITS}
+    assert {e["tool"] for e in by_category["restriction"]} == {CLOSURES}
+    assert all(e["tool"] is None and e["outcome"] == "unsupported_question" for e in by_category["realtime"])
+    assert len(set(ALL_CASES)) == len(CASES) + len(PARAPHRASES) + len(PERMIT_CASES) + len(PERMIT_PARAPHRASES) + len(ROUTING_CASES)
+
+
 @pytest.mark.parametrize("case_id", sorted(ALL_CASES))
 def test_every_gold_filter_is_valid_and_selects_synthetic_records(case_id):
     for expect in [ALL_CASES[case_id]["expect"], *ALL_CASES[case_id].get("also_accept", [])]:
@@ -79,6 +105,11 @@ def test_every_gold_filter_is_valid_and_selects_synthetic_records(case_id):
                 continue
             tool = expect["tool"]
             selected = matching_ids(gold, RECORDS[tool], TOOLS[tool].output_fields, ID_FIELDS[tool])
+            if expect["outcome"] == "no_results" and gold != "1=1":
+                # A zero-match case's gold filter selects nothing by design; the
+                # outcome check, not filter agreement, carries that case.
+                assert not selected, f"{case_id}: zero-match gold filter {gold!r} selects synthetic records"
+                continue
             # A gold filter that matched nothing could not tell right from wrong filters.
             assert selected, f"{case_id}: gold filter {gold!r} selects no synthetic record"
 
@@ -215,7 +246,16 @@ def test_count_case_checks_the_exact_count():
 ORACLE = RECORDINGS_DIR / "oracle.json"
 
 
-@pytest.mark.parametrize("name, cases", [("oracle.json", CASES), ("oracle-paraphrase.json", PARAPHRASES)])
+@pytest.mark.parametrize(
+    "name, cases",
+    [
+        ("oracle.json", CASES),
+        ("oracle-paraphrase.json", PARAPHRASES),
+        ("oracle-permits.json", PERMIT_CASES),
+        ("oracle-permits-paraphrase.json", PERMIT_PARAPHRASES),
+        ("oracle-routing.json", ROUTING_CASES),
+    ],
+)
 def test_oracle_recordings_replay_offline_and_match_their_scores(name, cases):
     recording = load_recording(RECORDINGS_DIR / name)
     scores = [score_case(cases[i], replay_case(cases[i], recorded).observed) for i, recorded in recording["runs"].items()]
@@ -250,10 +290,24 @@ def test_tampered_recording_is_detected():
         replay_case(CASES["L01"], recorded)
 
 
+# Recordings keep the model's own reasoning text, which may use words such as
+# "authorizations", so the header pattern matches only header-like forms.
+CREDENTIAL_PATTERN = re.compile(
+    r"authorization\W{0,3}[:=]|\"authorization\"|bearer|api[_-]?key|\bsk-[a-z0-9]|AIza|AQ\.[A-Za-z0-9_-]{8}|\bobl_[a-f0-9]{8}",
+    re.IGNORECASE,
+)
+
+
+def test_credential_pattern_catches_headers_but_not_prose():
+    for leaked in ('{"Authorization": "x"}', "authorization: token", "Bearer abc", "api_key=1", "obl_0123abcd"):
+        assert CREDENTIAL_PATTERN.search(leaked), leaked
+    assert not CREDENTIAL_PATTERN.search("refers to authorizations for building work")
+
+
 @pytest.mark.parametrize("path", sorted(RECORDINGS_DIR.rglob("*.json")), ids=lambda p: str(p.relative_to(RECORDINGS_DIR)))
 def test_recordings_hold_no_credentials(path):
     text = path.read_text(encoding="utf-8")
-    assert not re.search(r"authorization|bearer|api[_-]?key|\bsk-[a-z0-9]|AIza|AQ\.[A-Za-z0-9_-]{8}|\bobl_[a-f0-9]{8}", text, re.IGNORECASE)
+    assert not CREDENTIAL_PATTERN.search(text)
     assert "openai.rc.asu.edu" not in text
 
 

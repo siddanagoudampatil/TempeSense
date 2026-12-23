@@ -79,6 +79,39 @@
       "supports_order_by": true,
       "min_max_record_count": 50,
       "date_time_zone": "UTC"
+    },
+    "query_tempe_building_permits": {
+      "metadata_url": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "fields": {
+        "AppliedDateDtm": "esriFieldTypeDate",
+        "CompletedDateDtm": "esriFieldTypeDate",
+        "Description": "esriFieldTypeString",
+        "EstProjectCost": "esriFieldTypeDouble",
+        "ExpiresDateDtm": "esriFieldTypeDate",
+        "HousingUnits": "esriFieldTypeInteger",
+        "IssuedDateDtm": "esriFieldTypeDate",
+        "OBJECTID": "esriFieldTypeOID",
+        "OriginalAddress1": "esriFieldTypeString",
+        "OriginalZip": "esriFieldTypeString",
+        "PermitClass": "esriFieldTypeString",
+        "PermitNum": "esriFieldTypeString",
+        "PermitType": "esriFieldTypeString",
+        "PermitTypeDesc": "esriFieldTypeString",
+        "ProjectName": "esriFieldTypeString",
+        "StatusCurrent": "esriFieldTypeString",
+        "TotalSqFt": "esriFieldTypeInteger",
+        "Type": "esriFieldTypeString"
+      },
+      "capabilities": [
+        "Query"
+      ],
+      "query_formats": [
+        "JSON"
+      ],
+      "supports_advanced_queries": true,
+      "supports_order_by": true,
+      "min_max_record_count": 50,
+      "date_time_zone": "UTC"
     }
   }
 }

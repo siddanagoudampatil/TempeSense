@@ -1,0 +1,67 @@
+{
+  "description": "Building Permits: a routed listing. The model selects the permits layer and asks for two fields as a JSON array; the request still projects PermitNum first, and the answer cites each permit number.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": null,
+  "query": "What demolition permits were issued on Mill Ave?",
+  "llm_replies": [
+    {
+      "tool_name": "query_tempe_building_permits",
+      "reasoning": "asks what work was permitted"
+    },
+    {
+      "where": "OriginalAddress1 LIKE '%MILL%' AND Type LIKE '%Demolition%'",
+      "out_fields": [
+        "Type",
+        "OriginalAddress1"
+      ],
+      "order_by_fields": "IssuedDateDtm DESC"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+        "params": {
+          "where": "OriginalAddress1 LIKE '%MILL%' AND Type LIKE '%Demolition%'",
+          "outFields": "PermitNum,Type,OriginalAddress1",
+          "resultRecordCount": "5",
+          "orderByFields": "IssuedDateDtm DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {
+              "attributes": {
+                "PermitNum": "SYN-BP-202",
+                "Type": "Demolition",
+                "OriginalAddress1": "700 S MILL AVE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_building_permits",
+    "record_count": 1,
+    "count": null,
+    "llm_calls": 2,
+    "arcgis_requests": 1,
+    "records": [
+      {
+        "PermitNum": "SYN-BP-202",
+        "Type": "Demolition",
+        "OriginalAddress1": "700 S MILL AVE"
+      }
+    ],
+    "output_contains": [
+      "Displaying 1 record(s) from City of Tempe Permits Issued by Building Safety matching the filter OriginalAddress1 LIKE '%MILL%' AND Type LIKE '%Demolition%'. Record IDs (PermitNum): SYN-BP-202."
+    ]
+  }
+}

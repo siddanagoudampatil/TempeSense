@@ -1,12 +1,12 @@
 """
-A synthetic ArcGIS server for the evaluation: fixed records for both layers,
+A synthetic ArcGIS server for the evaluation: fixed records for every layer,
 answered the way the live service answers listings, counts and metadata.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -17,6 +17,7 @@ from run_municipal_agent import (
     ArcGISMetadataRequest,
     ArcGISQueryRequest,
     BaseMunicipalTool,
+    BuildingPermitsTool,
     GeneralOffensesTool,
     StreetClosuresTool,
     TransportResponse,
@@ -24,6 +25,8 @@ from run_municipal_agent import (
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 DATE_FIELDS = ("OccurrenceDatetime", "StartDate", "EndDate")
+# Date-only fields that the live layer stores as midnight UTC of the day.
+CALENDAR_DATE_FIELDS = ("IssuedDateDtm", "AppliedDateDtm")
 DEFAULT_LAST_EDIT = "2026-12-15T08:30"
 
 
@@ -32,16 +35,32 @@ def epoch_ms(phoenix_text: str) -> int:
     return int(datetime.fromisoformat(phoenix_text).replace(tzinfo=PHOENIX).timestamp() * 1000)
 
 
+def utc_calendar_epoch_ms(day_text: str) -> int:
+    """'2026-12-16' as midnight UTC in epoch milliseconds, as a date-only ArcGIS field stores it."""
+    return int(datetime.fromisoformat(day_text).replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def _stored_value(field: str, value: Any) -> Any:
+    if not value:
+        return value
+    if field in DATE_FIELDS:
+        return epoch_ms(value)
+    if field in CALENDAR_DATE_FIELDS:
+        return utc_calendar_epoch_ms(value)
+    return value
+
+
 def load_records(name: str) -> List[Dict[str, Any]]:
     rows = json.loads((DATA_DIR / f"{name}.json").read_text(encoding="utf-8"))["records"]
-    return [{k: epoch_ms(v) if k in DATE_FIELDS and v else v for k, v in row.items()} for row in rows]
+    return [{k: _stored_value(k, v) for k, v in row.items()} for row in rows]
 
 
 RECORDS: Dict[str, List[Dict[str, Any]]] = {
     GeneralOffensesTool.name: load_records("offenses"),
     StreetClosuresTool.name: load_records("closures"),
+    BuildingPermitsTool.name: load_records("permits"),
 }
-ID_FIELDS = {GeneralOffensesTool.name: "PrimaryKey", StreetClosuresTool.name: "PermitNumber"}
+ID_FIELDS = {tool.name: tool.record_id_field for tool in (GeneralOffensesTool, StreetClosuresTool, BuildingPermitsTool)}
 
 
 def layer_metadata(profile: Optional[Mapping[str, Any]] = None) -> TransportResponse:

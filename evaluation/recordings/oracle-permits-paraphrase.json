@@ -1,0 +1,529 @@
+{
+ "label": "oracle: replies derived from the case labels (a harness check, not a model measurement), permits-paraphrase set",
+ "case_set": "permits-paraphrase",
+ "model": "oracle",
+ "cases_sha256": "8f1c48849ece9b39",
+ "runs": {
+  "Q01": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%MILL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%MILL%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-202",
+          "IssuedDateDtm": 1796774400000,
+          "Type": "Demolition",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "700 S MILL AVE",
+          "Description": "Demolish a single-story commercial building"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "Q02": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Remodel%' AND OriginalAddress1 LIKE '%UNIVERSITY%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Remodel%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 1
+      }
+     }
+    }
+   ]
+  },
+  "Q03": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"OriginalAddress1 LIKE '%1100 S RURAL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%1100 S RURAL%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-206",
+          "IssuedDateDtm": 1796860800000,
+          "Type": "Other",
+          "PermitTypeDesc": "Paving Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "1100 S RURAL RD",
+          "Description": "Driveway paving"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "Q04": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%RURAL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "(StreetLocation LIKE '%RURAL%') AND StartDate < TIMESTAMP '2026-12-21 07:00:00' AND (EndDate >= TIMESTAMP '2026-12-19 07:00:00' OR EndDate IS NULL)",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-114",
+          "StreetLocation": "RURAL RD",
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationTo": "5TH ST",
+          "RestrictionType": "Multiple Restrictions",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1796713200000,
+          "EndDate": 1797922800000,
+          "PermitAddress": "1XX RURAL RD",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-105",
+          "StreetLocation": "RURAL RD",
+          "LocationFrom": "SOUTHERN AVE",
+          "LocationTo": "BASELINE RD",
+          "RestrictionType": "Minor Restrictions",
+          "WorkType": "Concrete",
+          "PermitStatus": "Issued",
+          "StartDate": 1796886000000,
+          "EndDate": 1797663600000,
+          "PermitAddress": "1XX RURAL RD",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "Q05": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Multi-Family%' AND OriginalAddress1 LIKE '%UNIVERSITY%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Multi-Family%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-204",
+          "IssuedDateDtm": 1796169600000,
+          "Type": "New Multi-Family",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "1500 E UNIVERSITY DR",
+          "Description": "New 120-unit apartment building"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "Q06": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"1=1\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+      "params": {
+       "f": "json"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "editingInfo": {
+        "dataLastEditDate": 1797348600000
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "IssuedDateDtm >= TIMESTAMP '2026-12-15 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-16 00:00:00'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-213",
+          "IssuedDateDtm": 1797292800000,
+          "Type": "Grading",
+          "PermitTypeDesc": "Drainage Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "400 N SCOTTSDALE RD",
+          "Description": "Site grading and drainage"
+         }
+        },
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-203",
+          "IssuedDateDtm": 1797292800000,
+          "Type": "Residential Addition/Alteration/Remodel",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "1200 E UNIVERSITY DR",
+          "Description": "Kitchen remodel"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "Q07": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"PermitTypeDesc LIKE '%Sewer%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "PermitTypeDesc LIKE '%Sewer%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 1
+      }
+     }
+    }
+   ]
+  },
+  "Q08": {
+   "calls": [],
+   "exchanges": []
+  }
+ },
+ "scores": [
+  {
+   "id": "Q01",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%MILL%'",
+   "final_where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%MILL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "Q02",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "Type LIKE '%Remodel%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "final_where": "Type LIKE '%Remodel%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "Q03",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%1100 S RURAL%'",
+   "final_where": "OriginalAddress1 LIKE '%1100 S RURAL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "Q04",
+   "category": "pair",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%RURAL%'",
+   "final_where": "StreetLocation LIKE '%RURAL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "Q05",
+   "category": "listing",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "Type LIKE '%Multi-Family%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "final_where": "Type LIKE '%Multi-Family%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "Q06",
+   "category": "date",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "1=1",
+   "final_where": "1 = 1",
+   "llm_calls": 2,
+   "arcgis_requests": 2
+  },
+  {
+   "id": "Q07",
+   "category": "count",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "PermitTypeDesc LIKE '%Sewer%'",
+   "final_where": "PermitTypeDesc LIKE '%Sewer%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "Q08",
+   "category": "unsupported",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "grouped_count",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  }
+ ]
+}

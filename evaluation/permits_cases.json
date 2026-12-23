@@ -1,0 +1,242 @@
+{
+  "_comment": "Building-permits development cases, including permit-versus-closure pairs on the same road. Clock fixed at Wednesday 2026-12-16 10:00 Phoenix time. Labels were written before the building-permits tool prompt existed and are not tuned afterwards. 'filter' is the gold filter (the agent adds the date predicate); a filter agrees when it selects the same synthetic records.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "cases": [
+    {
+      "id": "B01",
+      "category": "listing",
+      "question": "What building permits were issued on Mill Ave?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%MILL AVE%'",
+        "filter_alternatives": [
+          "OriginalAddress1 LIKE '%MILL%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B02",
+      "category": "listing",
+      "question": "Show demolition permits in Tempe.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "Type LIKE '%Demolition%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B03",
+      "category": "listing",
+      "question": "Which permits were pulled for 1200 E University Dr?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%1200 E UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B04",
+      "category": "listing",
+      "question": "Show expired permits.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "StatusCurrent = 'Expired'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B05",
+      "category": "count",
+      "question": "How many demolition permits have been issued?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "Type LIKE '%Demolition%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B06",
+      "category": "count",
+      "question": "How many building permits are there for University Drive?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "OriginalAddress1 LIKE '%UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B07",
+      "category": "date",
+      "question": "Show permits issued from 2026-12-08 to 2026-12-12.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "1=1",
+        "outcome": "success",
+        "dates": [
+          "2026-12-08",
+          "2026-12-12"
+        ]
+      }
+    },
+    {
+      "id": "B08",
+      "category": "date",
+      "question": "What permits were issued today?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "1=1",
+        "outcome": "success",
+        "dates": [
+          "2026-12-16",
+          "2026-12-16"
+        ]
+      }
+    },
+    {
+      "id": "B09",
+      "category": "date",
+      "question": "How many permits were issued between 2026-12-01 and 2026-12-07?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "1=1",
+        "outcome": "success",
+        "dates": [
+          "2026-12-01",
+          "2026-12-07"
+        ]
+      }
+    },
+    {
+      "id": "B10",
+      "category": "zero",
+      "question": "What permits were issued on 2026-12-13?",
+      "note": "A Sunday with no synthetic permits; relaxation keeps the date, so nothing can be found.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "1=1",
+        "outcome": "no_results",
+        "dates": [
+          "2026-12-13",
+          "2026-12-13"
+        ]
+      }
+    },
+    {
+      "id": "B11",
+      "category": "zero",
+      "question": "How many demolition permits were issued today?",
+      "note": "Zero is a valid count and is never broadened.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "Type LIKE '%Demolition%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-16",
+          "2026-12-16"
+        ]
+      }
+    },
+    {
+      "id": "B12",
+      "category": "unsupported",
+      "question": "Which permits were issued last month?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "outcome": "unsupported_date",
+        "detail_contains": [
+          "'last month' is not a supported date phrase"
+        ]
+      }
+    },
+    {
+      "id": "B13",
+      "category": "unsupported",
+      "question": "How many permits per street?",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    },
+    {
+      "id": "B14",
+      "category": "pair",
+      "question": "Is there a permit for construction work on Mill Ave?",
+      "note": "Pair with B15: same road, authorized work.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B15",
+      "category": "pair",
+      "question": "Is Mill Ave closed for construction?",
+      "note": "Pair with B14: same road, actual lane closures.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%MILL%'",
+        "filter_alternatives": [
+          "StreetLocation LIKE '%MILL%' AND RestrictionType LIKE '%Closure%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B16",
+      "category": "pair",
+      "question": "What construction was permitted on University Drive?",
+      "note": "Pair with B17.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "B17",
+      "category": "pair",
+      "question": "Are lanes blocked on University Drive this weekend?",
+      "note": "Pair with B16.",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%UNIVERSITY%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ]
+      }
+    },
+    {
+      "id": "B18",
+      "category": "zero",
+      "question": "Are there any building permits for Zebra Unicorn Plaza?",
+      "note": "A made-up place: the original and any broader query find nothing.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "(OriginalAddress1 LIKE '%ZEBRA UNICORN%' OR ProjectName LIKE '%ZEBRA UNICORN%')",
+        "outcome": "no_results"
+      }
+    }
+  ]
+}

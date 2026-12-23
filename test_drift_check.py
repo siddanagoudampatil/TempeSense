@@ -24,6 +24,8 @@ from run_municipal_agent import build_default_tool_registry
 
 CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 OFFENSES = "query_tempe_general_offenses"
+PERMITS = "query_tempe_building_permits"
+OTHER_LAYERS = len(CONTRACT["layers"]) - 1
 
 
 def live_like(layer):
@@ -62,7 +64,7 @@ def all_matching():
 # ------------------------------------------------------------------------------
 def test_matching_metadata_reports_no_drift():
     reports = check(CONTRACT, fetch_from(all_matching()))
-    assert [r.status for r in reports] == ["ok", "ok"] and exit_code(reports) == 0
+    assert [r.status for r in reports] == ["ok"] * len(CONTRACT["layers"]) and exit_code(reports) == 0
     assert format_report(reports).endswith("No drift.\n")
 
 
@@ -83,6 +85,20 @@ def test_changed_field_type_is_drift():
             f["type"] = "esriFieldTypeString"
     differences = check(CONTRACT, fetch_from(metadata))[0].differences
     assert differences == ["field OccurrenceDatetime changed type from esriFieldTypeDate to esriFieldTypeString"]
+
+
+def test_permits_record_id_or_issue_date_change_is_drift():
+    metadata = all_matching()
+    metadata[PERMITS]["fields"] = [f for f in metadata[PERMITS]["fields"] if f["name"] != "PermitNum"]
+    for f in metadata[PERMITS]["fields"]:
+        if f["name"] == "IssuedDateDtm":
+            f["type"] = "esriFieldTypeString"
+    report = next(r for r in check(CONTRACT, fetch_from(metadata)) if r.layer == PERMITS)
+    assert report.status == "drift"
+    assert sorted(report.differences) == [
+        "field IssuedDateDtm changed type from esriFieldTypeDate to esriFieldTypeString",
+        "field PermitNum (esriFieldTypeString) is missing; queries, sorts or answers that use it will fail",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -106,7 +122,7 @@ def test_unavailable_source_is_not_drift():
     metadata = all_matching()
     metadata[OFFENSES] = SourceUnavailable("HTTP 503")
     reports = check(CONTRACT, fetch_from(metadata))
-    assert [r.status for r in reports] == ["unavailable", "ok"] and exit_code(reports) == 2
+    assert [r.status for r in reports] == ["unavailable"] + ["ok"] * OTHER_LAYERS and exit_code(reports) == 2
     assert "likely temporary; contract not checked" in format_report(reports)
 
 
@@ -128,8 +144,9 @@ def test_contract_is_never_rewritten(tmp_path, monkeypatch):
     path = tmp_path / "contract.json"
     original = json.dumps(CONTRACT)
     path.write_text(original)
-    monkeypatch.setattr(drift_check, "fetch_metadata", fetch_from({OFFENSES: SourceUnavailable("down"),
-                                                                    "query_tempe_street_closures": live_like("query_tempe_street_closures")}))
+    metadata = all_matching()
+    metadata[OFFENSES] = SourceUnavailable("down")
+    monkeypatch.setattr(drift_check, "fetch_metadata", fetch_from(metadata))
     monkeypatch.setattr(drift_check, "check", lambda contract: check(contract, drift_check.fetch_metadata))
     assert drift_check.main(["--contract", str(path)]) == 2
     assert path.read_text() == original

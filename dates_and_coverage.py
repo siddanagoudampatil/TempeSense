@@ -206,6 +206,8 @@ class InstantDateFilter:
     """Rows dated by one instant (when an offense occurred): match instants inside the window."""
 
     field: str
+    # How answers describe the dates the rows matched on.
+    label = "Phoenix time"
 
     @property
     def fields(self) -> Tuple[str, ...]:
@@ -216,6 +218,33 @@ class InstantDateFilter:
             f"{self.field} >= {timestamp_literal(window.start_utc)} "
             f"AND {self.field} < {timestamp_literal(window.end_utc)}"
         )
+
+
+@dataclass(frozen=True)
+class CalendarDateFilter:
+    """
+    Rows dated by a calendar day with no time of day (when a permit was issued).
+
+    The source stores the day as midnight UTC of that date, so a Phoenix-time
+    window would shift each day by seven hours. The requested days are matched
+    as UTC calendar days instead: a row matches when its day is one of them.
+    """
+
+    field: str
+    meaning: str  # What the date records, e.g. "issue date".
+
+    @property
+    def label(self) -> str:
+        return f"by {self.meaning}"
+
+    @property
+    def fields(self) -> Tuple[str, ...]:
+        return (self.field,)
+
+    def predicate(self, window: DateWindow) -> str:
+        first = datetime.combine(window.first_day, time(0), tzinfo=timezone.utc)
+        after_last = datetime.combine(window.last_day + timedelta(days=1), time(0), tzinfo=timezone.utc)
+        return f"{self.field} >= {timestamp_literal(first)} AND {self.field} < {timestamp_literal(after_last)}"
 
 
 @dataclass(frozen=True)
@@ -230,6 +259,7 @@ class SpanDateFilter:
 
     start_field: str
     end_field: str
+    label = "Phoenix time"
 
     @property
     def fields(self) -> Tuple[str, ...]:

@@ -25,6 +25,7 @@ from run_municipal_agent import (
     GeneralOffensesQueryArgs,
     GeneralOffensesTool,
     TransportResponse,
+    build_default_tool_registry,
     build_query_request,
 )
 
@@ -42,9 +43,9 @@ def test_scenario_replays_with_expected_requests_and_outcome(scenario):
     assert check_expectations(replayed) == []
 
 
-def test_fixtures_cover_both_tools_and_the_required_outcomes():
+def test_fixtures_cover_every_tool_and_the_required_outcomes():
     results = [replay(scenario).result for scenario in SCENARIOS]
-    assert {r["tool"] for r in results} == {"query_tempe_general_offenses", "query_tempe_street_closures"}
+    assert {r["tool"] for r in results} == set(build_default_tool_registry().get_tool_names())
     assert any(r["outcome"] == "success" and r["broadened_from"] is None for r in results)
     assert any(r["outcome"] == "success" and r["broadened_from"] is not None for r in results)
     assert any(r["outcome"] == "upstream_error" for r in results)
@@ -79,6 +80,9 @@ FORBIDDEN_IN_FIXTURES = re.compile(
 )
 
 
+RECORD_ID_FIELDS = {tool.record_id_field for tool in build_default_tool_registry().list_tools()}
+
+
 @pytest.mark.parametrize("path", sorted(FIXTURE_DIR.glob("*.json")), ids=lambda p: p.name)
 def test_fixture_is_synthetic_and_free_of_secrets(path):
     text = path.read_text(encoding="utf-8")
@@ -88,8 +92,9 @@ def test_fixture_is_synthetic_and_free_of_secrets(path):
     for exchange in data["exchanges"]:
         assert set(exchange["request"]) == {"endpoint", "params"}
         for feature in (exchange["response"].get("payload") or {}).get("features", []):
-            record_id = feature["attributes"].get("PrimaryKey") or feature["attributes"].get("PermitNumber")
-            assert record_id.startswith("SYN-"), "fixture records must use synthetic SYN- identifiers"
+            # A fixture may drop the ID on purpose to test that it is required.
+            record_ids = [feature["attributes"][f] for f in RECORD_ID_FIELDS if f in feature["attributes"]]
+            assert all(i.startswith("SYN-") for i in record_ids), "fixture records must use synthetic SYN- identifiers"
 
 
 # ------------------------------------------------------------------------------

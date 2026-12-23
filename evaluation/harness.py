@@ -38,9 +38,16 @@ from run_municipal_agent import (
 )
 
 EVALUATION_DIR = Path(__file__).resolve().parent
-# The development set is used to build and check the harness; the paraphrase set is
-# held apart so a real model's results on it are reported separately.
-CASE_SETS = {"development": EVALUATION_DIR / "cases.json", "paraphrase": EVALUATION_DIR / "paraphrases.json"}
+# Each development set is used to build and check the harness and tools; each
+# paraphrase set is held apart so a real model's results on it are reported
+# separately. The permits sets were labeled before the permits tool was tuned.
+CASE_SETS = {
+    "development": EVALUATION_DIR / "cases.json",
+    "paraphrase": EVALUATION_DIR / "paraphrases.json",
+    "permits": EVALUATION_DIR / "permits_cases.json",
+    "permits-paraphrase": EVALUATION_DIR / "permits_paraphrases.json",
+    "routing": EVALUATION_DIR / "routing_cases.json",
+}
 RECORDINGS_DIR = EVALUATION_DIR / "recordings"
 ROUTING_PROMPT_PREFIX = "You are the perception and intent routing engine"
 

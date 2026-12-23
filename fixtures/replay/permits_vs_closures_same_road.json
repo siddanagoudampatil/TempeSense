@@ -1,0 +1,93 @@
+{
+  "description": "Permit-versus-closure pair: a question about whether Mill Ave is closed is routed to Street Closures, not Building Permits, though both layers have records on Mill Ave.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": null,
+  "query": "Is Mill Ave closed for construction?",
+  "llm_replies": [
+    {
+      "tool_name": "query_tempe_street_closures",
+      "reasoning": "asks whether the road is closed"
+    },
+    {
+      "where": "StreetLocation LIKE '%MILL%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+        "params": {
+          "where": "StreetLocation LIKE '%MILL%'",
+          "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {
+              "attributes": {
+                "PermitNumber": "SYN-TCP-111",
+                "StreetLocation": "MILL AVE",
+                "LocationFrom": "7TH ST",
+                "LocationTo": "UNIVERSITY DR",
+                "RestrictionType": "Minor Restrictions",
+                "WorkType": "Paving",
+                "PermitStatus": "Issued",
+                "StartDate": 1797404400000,
+                "EndDate": 1797404400000,
+                "PermitAddress": "1XX MILL AVE",
+                "TotalDurationDays": null
+              }
+            },
+            {
+              "attributes": {
+                "PermitNumber": "SYN-TCP-104",
+                "StreetLocation": "MILL AVE",
+                "LocationFrom": "UNIVERSITY DR",
+                "LocationTo": "APACHE BLVD",
+                "RestrictionType": "Multiple Restrictions",
+                "WorkType": "Water",
+                "PermitStatus": "Issued",
+                "StartDate": 1797836400000,
+                "EndDate": 1798614000000,
+                "PermitAddress": "1XX MILL AVE",
+                "TotalDurationDays": null
+              }
+            },
+            {
+              "attributes": {
+                "PermitNumber": "SYN-TCP-103",
+                "StreetLocation": "MILL AVE",
+                "LocationFrom": "3RD ST",
+                "LocationTo": "5TH ST",
+                "RestrictionType": "Roadway Closure",
+                "WorkType": "Sewer",
+                "PermitStatus": "Issued",
+                "StartDate": 1797231600000,
+                "EndDate": 1797404400000,
+                "PermitAddress": "1XX MILL AVE",
+                "TotalDurationDays": null
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_street_closures",
+    "record_count": 3,
+    "count": null,
+    "llm_calls": 2,
+    "arcgis_requests": 1,
+    "output_contains": [
+      "from City of Tempe Active Street Closures & Barricades matching the filter StreetLocation LIKE '%MILL%'. Record IDs (PermitNumber): SYN-TCP-111, SYN-TCP-104, SYN-TCP-103."
+    ]
+  }
+}

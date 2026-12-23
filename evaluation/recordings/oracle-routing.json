@@ -1,0 +1,840 @@
+{
+ "label": "oracle: replies derived from the case labels (a harness check, not a model measurement), routing set",
+ "case_set": "routing",
+ "model": "oracle",
+ "cases_sha256": "4c656518b3c995c2",
+ "runs": {
+  "R01": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"OriginalAddress1 LIKE '%APACHE%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%APACHE%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-207",
+          "IssuedDateDtm": 1797379200000,
+          "Type": "Mechanical, Electrical, Plumbing",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "2000 E APACHE BLVD",
+          "Description": "HVAC replacement"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R02": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"OriginalAddress1 LIKE '%RURAL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "OriginalAddress1 LIKE '%RURAL%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-206",
+          "IssuedDateDtm": 1796860800000,
+          "Type": "Other",
+          "PermitTypeDesc": "Paving Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "1100 S RURAL RD",
+          "Description": "Driveway paving"
+         }
+        },
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-205",
+          "IssuedDateDtm": 1795132800000,
+          "Type": "Pool",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Finaled",
+          "OriginalAddress1": "900 S RURAL RD",
+          "Description": "In-ground pool"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R03": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%UNIVERSITY%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+       "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNum": "SYN-BP-212",
+          "IssuedDateDtm": 1796688000000,
+          "Type": "Demolition",
+          "PermitTypeDesc": "Building Permit",
+          "StatusCurrent": "Issued",
+          "OriginalAddress1": "1300 E UNIVERSITY DR",
+          "Description": "Demolition of a carport"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R04": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_building_permits\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"PermitTypeDesc LIKE '%Paving%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+      "params": {
+       "where": "PermitTypeDesc LIKE '%Paving%'",
+       "returnCountOnly": "true",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "count": 1
+      }
+     }
+    }
+   ]
+  },
+  "R05": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%RURAL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%RURAL%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-114",
+          "StreetLocation": "RURAL RD",
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationTo": "5TH ST",
+          "RestrictionType": "Multiple Restrictions",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1796713200000,
+          "EndDate": 1797922800000,
+          "PermitAddress": "1XX RURAL RD",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-105",
+          "StreetLocation": "RURAL RD",
+          "LocationFrom": "SOUTHERN AVE",
+          "LocationTo": "BASELINE RD",
+          "RestrictionType": "Minor Restrictions",
+          "WorkType": "Concrete",
+          "PermitStatus": "Issued",
+          "StartDate": 1796886000000,
+          "EndDate": 1797663600000,
+          "PermitAddress": "1XX RURAL RD",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R06": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%MILL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%MILL%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-111",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "7TH ST",
+          "LocationTo": "UNIVERSITY DR",
+          "RestrictionType": "Minor Restrictions",
+          "WorkType": "Paving",
+          "PermitStatus": "Issued",
+          "StartDate": 1797404400000,
+          "EndDate": 1797404400000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-104",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationTo": "APACHE BLVD",
+          "RestrictionType": "Multiple Restrictions",
+          "WorkType": "Water",
+          "PermitStatus": "Issued",
+          "StartDate": 1797836400000,
+          "EndDate": 1798614000000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-103",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "3RD ST",
+          "LocationTo": "5TH ST",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1797231600000,
+          "EndDate": 1797404400000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R07": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"RestrictionType LIKE '%Closure%' AND WorkType LIKE '%Paving%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "RestrictionType LIKE '%Closure%' AND WorkType LIKE '%Paving%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-101",
+          "StreetLocation": "UNIVERSITY DR",
+          "LocationFrom": "MILL AVE",
+          "LocationTo": "RURAL RD",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Paving",
+          "PermitStatus": "Issued",
+          "StartDate": 1797577200000,
+          "EndDate": 1797836400000,
+          "PermitAddress": "1XX UNIVERSITY DR",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R08": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%LAKESHORE%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%LAKESHORE%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-113",
+          "StreetLocation": "LAKESHORE DR",
+          "LocationFrom": "BASELINE RD",
+          "LocationTo": "GUADALUPE RD",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1797663600000,
+          "EndDate": 1797663600000,
+          "PermitAddress": "1XX LAKESHORE DR",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R09": {
+   "calls": [],
+   "exchanges": []
+  },
+  "R10": {
+   "calls": [],
+   "exchanges": []
+  },
+  "R11": {
+   "calls": [],
+   "exchanges": []
+  },
+  "R12": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%MILL%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%MILL%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-111",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "7TH ST",
+          "LocationTo": "UNIVERSITY DR",
+          "RestrictionType": "Minor Restrictions",
+          "WorkType": "Paving",
+          "PermitStatus": "Issued",
+          "StartDate": 1797404400000,
+          "EndDate": 1797404400000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-104",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationTo": "APACHE BLVD",
+          "RestrictionType": "Multiple Restrictions",
+          "WorkType": "Water",
+          "PermitStatus": "Issued",
+          "StartDate": 1797836400000,
+          "EndDate": 1798614000000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        },
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-103",
+          "StreetLocation": "MILL AVE",
+          "LocationFrom": "3RD ST",
+          "LocationTo": "5TH ST",
+          "RestrictionType": "Roadway Closure",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1797231600000,
+          "EndDate": 1797404400000,
+          "PermitAddress": "1XX MILL AVE",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "R13": {
+   "calls": [
+    {
+     "kind": "route",
+     "reply": "{\"tool_name\": \"query_tempe_street_closures\", \"reasoning\": \"label\"}"
+    },
+    {
+     "kind": "extract",
+     "reply": "{\"where\": \"StreetLocation LIKE '%RURAL%' AND WorkType LIKE '%Sewer%'\"}"
+    }
+   ],
+   "exchanges": [
+    {
+     "request": {
+      "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/traffic_control_restrictions/FeatureServer/0/query",
+      "params": {
+       "where": "StreetLocation LIKE '%RURAL%' AND WorkType LIKE '%Sewer%'",
+       "outFields": "PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
+       "resultRecordCount": "5",
+       "orderByFields": "OBJECTID DESC",
+       "returnGeometry": "false",
+       "f": "pjson"
+      }
+     },
+     "response": {
+      "status_code": 200,
+      "payload": {
+       "features": [
+        {
+         "attributes": {
+          "PermitNumber": "SYN-TCP-114",
+          "StreetLocation": "RURAL RD",
+          "LocationFrom": "UNIVERSITY DR",
+          "LocationTo": "5TH ST",
+          "RestrictionType": "Multiple Restrictions",
+          "WorkType": "Sewer",
+          "PermitStatus": "Issued",
+          "StartDate": 1796713200000,
+          "EndDate": 1797922800000,
+          "PermitAddress": "1XX RURAL RD",
+          "TotalDurationDays": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ },
+ "scores": [
+  {
+   "id": "R01",
+   "category": "authorized",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%APACHE%'",
+   "final_where": "OriginalAddress1 LIKE '%APACHE%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R02",
+   "category": "authorized",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "OriginalAddress1 LIKE '%RURAL%'",
+   "final_where": "OriginalAddress1 LIKE '%RURAL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R03",
+   "category": "authorized",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "list",
+   "initial_where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "final_where": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R04",
+   "category": "authorized",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_building_permits",
+   "observed_mode": "count",
+   "initial_where": "PermitTypeDesc LIKE '%Paving%'",
+   "final_where": "PermitTypeDesc LIKE '%Paving%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R05",
+   "category": "restriction",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%RURAL%'",
+   "final_where": "StreetLocation LIKE '%RURAL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R06",
+   "category": "restriction",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%MILL%'",
+   "final_where": "StreetLocation LIKE '%MILL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R07",
+   "category": "restriction",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "RestrictionType LIKE '%Closure%' AND WorkType LIKE '%Paving%'",
+   "final_where": "RestrictionType LIKE '%Closure%' AND WorkType LIKE '%Paving%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R08",
+   "category": "restriction",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%LAKESHORE%'",
+   "final_where": "StreetLocation LIKE '%LAKESHORE%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R09",
+   "category": "realtime",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "list",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  },
+  {
+   "id": "R10",
+   "category": "realtime",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "list",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  },
+  {
+   "id": "R11",
+   "category": "realtime",
+   "ambiguous": false,
+   "needs_model": false,
+   "passed": true,
+   "routing": null,
+   "routed_by": "none",
+   "mode": true,
+   "filter_initial": null,
+   "filter_final": null,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "unsupported_question",
+   "observed_tool": null,
+   "observed_mode": "list",
+   "initial_where": null,
+   "final_where": null,
+   "llm_calls": 0,
+   "arcgis_requests": 0
+  },
+  {
+   "id": "R12",
+   "category": "boundary",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%MILL%'",
+   "final_where": "StreetLocation LIKE '%MILL%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  },
+  {
+   "id": "R13",
+   "category": "boundary",
+   "ambiguous": false,
+   "needs_model": true,
+   "passed": true,
+   "routing": true,
+   "routed_by": "model",
+   "mode": true,
+   "filter_initial": true,
+   "filter_final": true,
+   "outcome": true,
+   "failed_checks": [],
+   "observed_outcome": "success",
+   "observed_tool": "query_tempe_street_closures",
+   "observed_mode": "list",
+   "initial_where": "StreetLocation LIKE '%RURAL%' AND WorkType LIKE '%Sewer%'",
+   "final_where": "StreetLocation LIKE '%RURAL%' AND WorkType LIKE '%Sewer%'",
+   "llm_calls": 2,
+   "arcgis_requests": 1
+  }
+ ]
+}

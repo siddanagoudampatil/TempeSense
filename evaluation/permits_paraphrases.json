@@ -1,0 +1,104 @@
+{
+  "_comment": "Building-permits paraphrases, kept separate for the final real-model run. Clock fixed at Wednesday 2026-12-16 10:00 Phoenix time. Labels were written before the building-permits tool prompt existed and are not tuned afterwards. 'filter' is the gold filter (the agent adds the date predicate); a filter agrees when it selects the same synthetic records.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "cases": [
+    {
+      "id": "Q01",
+      "category": "listing",
+      "question": "Anyone tearing down a building on Mill?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "Type LIKE '%Demolition%' AND OriginalAddress1 LIKE '%MILL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "Q02",
+      "category": "count",
+      "question": "Tally the remodel permits on University Drive.",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "Type LIKE '%Remodel%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "Q03",
+      "category": "listing",
+      "question": "Did the city sign off on any work at 1100 S Rural Rd?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "OriginalAddress1 LIKE '%1100 S RURAL%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "Q04",
+      "category": "pair",
+      "question": "Got any roadblocks on Rural Road this weekend?",
+      "expect": {
+        "tool": "query_tempe_street_closures",
+        "mode": "list",
+        "filter": "StreetLocation LIKE '%RURAL%'",
+        "outcome": "success",
+        "dates": [
+          "2026-12-19",
+          "2026-12-20"
+        ]
+      }
+    },
+    {
+      "id": "Q05",
+      "category": "listing",
+      "question": "Has anyone gotten approval to build apartments on University?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "Type LIKE '%Multi-Family%' AND OriginalAddress1 LIKE '%UNIVERSITY%'",
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "Q06",
+      "category": "date",
+      "question": "What did Building Safety approve on 2026-12-15?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "list",
+        "filter": "1=1",
+        "outcome": "success",
+        "dates": [
+          "2026-12-15",
+          "2026-12-15"
+        ]
+      }
+    },
+    {
+      "id": "Q07",
+      "category": "count",
+      "question": "How many sewer permits has Tempe handed out?",
+      "expect": {
+        "tool": "query_tempe_building_permits",
+        "mode": "count",
+        "filter": "PermitTypeDesc LIKE '%Sewer%'",
+        "filter_alternatives": [
+          "Type LIKE '%Sewer%'"
+        ],
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "Q08",
+      "category": "unsupported",
+      "question": "Give me permit totals for each ZIP code.",
+      "expect": {
+        "tool": null,
+        "mode": "grouped_count",
+        "outcome": "unsupported_question"
+      }
+    }
+  ]
+}

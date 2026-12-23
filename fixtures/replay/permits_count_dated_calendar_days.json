@@ -1,0 +1,61 @@
+{
+  "description": "Building Permits: a dated count. Issue dates are calendar days stored as midnight UTC, so the window is applied on UTC day boundaries, not Phoenix hours. The layer reports no time span, so coverage is unconfirmed.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_building_permits",
+  "query": "How many permits were issued between 2026-12-01 and 2026-12-07?",
+  "llm_replies": [
+    {
+      "where": "1=1"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0",
+        "params": {
+          "f": "json"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "editingInfo": {
+            "dataLastEditDate": 1797348600000
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+        "params": {
+          "where": "IssuedDateDtm >= TIMESTAMP '2026-12-01 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-08 00:00:00'",
+          "returnCountOnly": "true",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "count": 4
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "success",
+    "tool": "query_tempe_building_permits",
+    "record_count": 0,
+    "count": 4,
+    "llm_calls": 1,
+    "arcgis_requests": 2,
+    "coverage_status": "unconfirmed",
+    "detail_contains": [
+      "The source reports 4 matching record(s) for 2026-12-01 to 2026-12-07."
+    ],
+    "output_contains": [
+      "City of Tempe Permits Issued by Building Safety reports 4 matching records. Filter: none (all records). Dates: 2026-12-01 to 2026-12-07, by issue date. Coverage for 2026-12-01 to 2026-12-07 is unconfirmed, so the total may be incomplete.",
+      "Applied as:       IssuedDateDtm >= TIMESTAMP '2026-12-01 00:00:00' AND IssuedDateDtm < TIMESTAMP '2026-12-08 00:00:00'"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "description": "Building Permits: the upstream listing omits PermitNum. The run reports an upstream error instead of presenting records that cannot be cited.",
+  "now": "2026-12-16T10:00:00-07:00",
+  "tool": "query_tempe_building_permits",
+  "query": "Show demolition permits in Tempe.",
+  "llm_replies": [
+    {
+      "where": "Type LIKE '%Demolition%'"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "endpoint": "https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/building_permits/FeatureServer/0/query",
+        "params": {
+          "where": "Type LIKE '%Demolition%'",
+          "outFields": "PermitNum,IssuedDateDtm,Type,PermitTypeDesc,StatusCurrent,OriginalAddress1,Description",
+          "resultRecordCount": "5",
+          "orderByFields": "OBJECTID DESC",
+          "returnGeometry": "false",
+          "f": "pjson"
+        }
+      },
+      "response": {
+        "status_code": 200,
+        "payload": {
+          "features": [
+            {
+              "attributes": {
+                "IssuedDateDtm": 1796688000000,
+                "Type": "Demolition",
+                "PermitTypeDesc": "Building Permit",
+                "StatusCurrent": "Issued",
+                "OriginalAddress1": "1300 E UNIVERSITY DR",
+                "Description": "Demolition of a carport"
+              }
+            },
+            {
+              "attributes": {
+                "IssuedDateDtm": 1796774400000,
+                "Type": "Demolition",
+                "PermitTypeDesc": "Building Permit",
+                "StatusCurrent": "Issued",
+                "OriginalAddress1": "700 S MILL AVE",
+                "Description": "Demolish a single-story commercial building"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "outcome": "upstream_error",
+    "tool": "query_tempe_building_permits",
+    "record_count": 0,
+    "count": null,
+    "llm_calls": 1,
+    "arcgis_requests": 1,
+    "detail_contains": [
+      "ArcGIS response is missing PermitNum for 2 of 2 record(s), so they cannot be cited"
+    ]
+  }
+}
