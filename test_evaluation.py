@@ -250,7 +250,7 @@ def test_tampered_recording_is_detected():
         replay_case(CASES["L01"], recorded)
 
 
-@pytest.mark.parametrize("path", sorted(RECORDINGS_DIR.glob("*.json")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(RECORDINGS_DIR.rglob("*.json")), ids=lambda p: str(p.relative_to(RECORDINGS_DIR)))
 def test_recordings_hold_no_credentials(path):
     text = path.read_text(encoding="utf-8")
     assert not re.search(r"authorization|bearer|api[_-]?key|\bsk-[a-z0-9]|AIza|AQ\.[A-Za-z0-9_-]{8}|\bobl_[a-f0-9]{8}", text, re.IGNORECASE)

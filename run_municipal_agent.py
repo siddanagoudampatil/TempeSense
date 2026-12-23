@@ -324,10 +324,12 @@ def _parse_where(where_clause: Any, allowed_fields: Set[str]) -> Tuple[str, Set[
 
 
 def normalize_out_fields(out_fields: Any, allowed_fields: Set[str]) -> Tuple[str, ...]:
-    """Resolve a comma-separated projection against the allowlist; "*" means every allowed field."""
-    if not isinstance(out_fields, str) or not out_fields.strip():
-        raise QueryContractError(["out_fields is empty"])
-    requested = [name.strip() for name in out_fields.split(",")]
+    """
+    Resolve a projection against the allowlist. Accepts a comma-separated string
+    or a JSON array of field names; both go through the same checks, and "*"
+    on its own means every allowed field. Duplicates are dropped.
+    """
+    requested = _requested_field_names(out_fields)
     if requested == ["*"]:
         return tuple(sorted(allowed_fields))
 
@@ -409,6 +411,29 @@ class ArcGISQueryRequest:
         }
 
 
+def _requested_field_names(out_fields: Any) -> List[str]:
+    if isinstance(out_fields, str):
+        if not out_fields.strip():
+            raise QueryContractError(["out_fields is empty"])
+        return [name.strip() for name in out_fields.split(",")]
+    if isinstance(out_fields, (list, tuple)):
+        if not out_fields:
+            raise QueryContractError(["out_fields is empty"])
+        if not all(isinstance(name, str) for name in out_fields):
+            raise QueryContractError(["out_fields array entries must all be field-name strings"])
+        # Each array entry is one field name, so "A,B" inside an entry is not split.
+        return [name.strip() for name in out_fields]
+    raise QueryContractError(["out_fields must be a comma-separated string or a JSON array of field names"])
+
+
+def _with_record_id(out_fields: Tuple[str, ...], tool: "BaseMunicipalTool") -> Tuple[str, ...]:
+    """Every listing projects the layer's record ID, so each listed record can be cited."""
+    id_field = tool.record_id_field
+    if id_field is None or id_field in out_fields:
+        return out_fields
+    return (id_field, *out_fields)
+
+
 def _check_tool_allowlists(tool: "BaseMunicipalTool") -> None:
     exposed = set(tool.output_fields) | set(tool.sortable_fields)
     leaked = exposed & RESTRICTED_LOCATION_FIELDS
@@ -436,7 +461,9 @@ def build_query_request(
     out_fields = order_by = None
     where, filter_where = _validated_filter(tool, args, date_window, problems)
     try:
-        out_fields = normalize_out_fields(getattr(args, "out_fields", None), tool.output_fields)
+        out_fields = _with_record_id(
+            normalize_out_fields(getattr(args, "out_fields", None), tool.output_fields), tool
+        )
     except QueryContractError as error:
         problems.extend(error.problems)
     try:
@@ -684,12 +711,9 @@ class ArcGISClient:
         # Validate before charging the budget: a rejected query costs no request.
         request = build_query_request(tool, args, date_window)
         response = self._send(request)
-        features = _features_from_response(response)
-        return ArcGISResponse(
-            request=request,
-            status_code=response.status_code,
-            features=_project_features(features, request.out_fields),
-        )
+        features = _project_features(_features_from_response(response), request.out_fields)
+        _require_record_ids(features, tool.record_id_field)
+        return ArcGISResponse(request=request, status_code=response.status_code, features=features)
 
     def count(
         self, tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
@@ -723,6 +747,21 @@ def _features_from_response(response: TransportResponse) -> List[Any]:
     if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
         raise UpstreamError("ArcGIS response has no valid 'features' list")
     return features
+
+
+def _require_record_ids(features: List[Dict[str, Any]], id_field: Optional[str]) -> None:
+    """
+    A listed record the answer cannot cite is a source failure, not a result: the
+    ID was requested, so its absence means the response is incomplete.
+    """
+    if id_field is None:
+        return
+    missing = sum(1 for feature in features if not str(feature["attributes"].get(id_field) or "").strip())
+    if missing:
+        raise UpstreamError(
+            f"ArcGIS response is missing {id_field} for {missing} of {len(features)} record(s), "
+            "so they cannot be cited"
+        )
 
 
 def _count_from_response(response: TransportResponse) -> int:
@@ -899,9 +938,10 @@ class GeneralOffensesQueryArgs(BaseModel):
         default="1=1",
         description="SQL-like WHERE clause filter strictly matching the verified schema.",
     )
-    out_fields: str = Field(
+    # A string or a JSON array; element types and names are checked by normalize_out_fields.
+    out_fields: Union[str, List[Any]] = Field(
         default="PrimaryKey,OffenseCustom,LocationTranslation,CharacterArea,PostalCode,OccurrenceYear,OccurrenceMonth,ObfuscatedAddress,PlaceName",
-        description="Comma-separated field list to retrieve from the ArcGIS feature layer.",
+        description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
     )
     result_record_count: int = Field(
         default=5,
@@ -963,6 +1003,11 @@ class GeneralOffensesTool(BaseMunicipalTool):
         "    * Kiwanis: CharacterArea LIKE '%Kiwanis%'\n"
         "    * South Tempe: CharacterArea LIKE '%South Tempe%'\n"
         "- OffenseCustom: Crime/offense category (e.g., %THEFT%, %BURGLARY%, %DRUG%, %TRESPASS%, %ASSAULT%, %DAMAGE%, %DISORDERLY%).\n"
+        "    * Car break-ins / theft from a car: (OffenseCustom LIKE '%FROM MOTOR VEHICLE%' OR OffenseCustom LIKE '%FROM VEHICLE%')\n"
+        "      (labels include 'THEFT FROM MOTOR VEHICLE' and 'THEFT/BURGLARY FROM VEHICLE'; plain %THEFT% is every theft)\n"
+        "    * Stolen cars / vehicle theft: OffenseCustom LIKE '%MOTOR VEHICLE THEFT%'\n"
+        "    * Shoplifting: OffenseCustom LIKE '%SHOPLIFT%' (its label is 'SHOPLIFTING', which does not contain THEFT)\n"
+        "    * Theft in general: OffenseCustom LIKE '%THEFT%'\n"
         "- LocationTranslation: General setting type (e.g. Residence/Home, Highway/Road/Alley/Street/Sidewalk, Parking/Drop Lot/Garage).\n"
         "- PostalCode: 5-digit ZIP code (e.g., '85281', '85282').\n"
         "- NeighborhoodName: Formally recognized neighborhood.\n\n"
@@ -977,7 +1022,7 @@ class GeneralOffensesTool(BaseMunicipalTool):
         "- ONLY use fields listed in the VALID SCHEMA FIELDS above. NEVER use 'Location', 'City', 'Address', or 'Area'.\n"
         "- 'General offenses' refers to the dataset itself; NEVER filter by (OffenseCustom LIKE '%GENERAL%'). Only filter OffenseCustom if a specific crime like 'theft' or 'burglary' is explicitly requested.\n"
         "- order_by_fields: ALWAYS use 'OBJECTID DESC' for latest events. Never use 'report_date'.\n"
-        "- out_fields: omit it to use the default fields. NEVER request Latitude, Longitude, XCoordinate, or YCoordinate.\n"
+        "- out_fields: omit it to use the default fields, or give a comma-separated string or JSON array of field names. NEVER request Latitude, Longitude, XCoordinate, or YCoordinate.\n"
         "- Output strictly a JSON object with keys: where, out_fields, result_record_count, order_by_fields."
     )
 
@@ -1077,9 +1122,10 @@ class StreetClosuresQueryArgs(BaseModel):
         default="1=1",
         description="SQL-like WHERE clause filter strictly matching the verified schema.",
     )
-    out_fields: str = Field(
+    # A string or a JSON array; element types and names are checked by normalize_out_fields.
+    out_fields: Union[str, List[Any]] = Field(
         default="PermitNumber,StreetLocation,LocationFrom,LocationTo,RestrictionType,WorkType,PermitStatus,StartDate,EndDate,PermitAddress,TotalDurationDays",
-        description="Comma-separated field list to retrieve from the ArcGIS feature layer.",
+        description="Comma-separated string or JSON array of fields to retrieve from the ArcGIS feature layer.",
     )
     result_record_count: int = Field(
         default=5,
@@ -1155,7 +1201,7 @@ class StreetClosuresTool(BaseMunicipalTool):
         "ANTI-HALLUCINATION RULES:\n"
         "- ONLY use fields listed in the VALID SCHEMA FIELDS above. NEVER use 'StreetName', 'RoadName', 'ClosureType', 'Description', 'City', or 'Location'.\n"
         "- order_by_fields: ALWAYS use 'OBJECTID DESC' or 'StartDate DESC'. Default to 'OBJECTID DESC'.\n"
-        "- out_fields: omit it to use the default fields.\n"
+        "- out_fields: omit it to use the default fields, or give a comma-separated string or JSON array of field names.\n"
         "- Output strictly a JSON object with keys: where, out_fields, result_record_count, order_by_fields."
     )
 

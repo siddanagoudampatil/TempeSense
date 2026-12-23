@@ -343,9 +343,11 @@ def test_no_ids_are_cited_when_no_row_has_one():
     assert "2 displayed record(s) have no PermitNumber in the response." in answer
 
 
-def test_ids_that_were_not_requested_are_not_cited():
-    answer = grounded_answer(CLOSURES, listing([{"StreetLocation": "MILL AVE"}], out_fields="StreetLocation"))
-    assert "Record IDs were not part of this response." in answer
+def test_ids_are_cited_even_when_the_projection_left_them_out():
+    # The query boundary adds the record ID to every listing projection.
+    response = listing([{"PermitNumber": "SYN-TCP-1", "StreetLocation": "MILL AVE"}], out_fields="StreetLocation")
+    assert response.request.out_fields == ("PermitNumber", "StreetLocation")
+    assert "Record IDs (PermitNumber): SYN-TCP-1." in grounded_answer(CLOSURES, response)
 
 
 def test_broader_listing_answer_names_both_filters():

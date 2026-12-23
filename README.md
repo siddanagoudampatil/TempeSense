@@ -147,10 +147,24 @@ Each run prints an `[ANSWER]` section when ArcGIS answered, then a `[RUN OUTCOME
 `build_query_request` in `run_municipal_agent.py` is the only way a query reaches ArcGIS. A query that breaks the contract is never sent.
 
 - **Filter (`where`)**: `1=1`, or predicates on allowed fields combined with `AND`, `OR`, `NOT`, and parentheses. Supported predicates are `=`, `<>` (`!=` is rewritten), `<`, `<=`, `>`, `>=`, `[NOT] LIKE 'pattern'`, `[NOT] IN (...)`, `[NOT] BETWEEN x AND y`, and `IS [NOT] NULL`. Literals are single-quoted strings (`''` escapes a quote), numbers, or `TIMESTAMP 'YYYY-MM-DD HH:MM:SS'` (UTC, like the layers' date fields). Functions, subqueries, comments, semicolons, double quotes, arithmetic, and field-to-field comparisons are rejected. The validated clause is re-rendered with canonical field names before it is sent.
-- **Output fields (`out_fields`)**: Every field must be in the tool's `output_fields` allowlist. `*` expands to that allowlist, so it never requests the restricted location fields, and response attributes outside the requested fields are dropped.
+- **Output fields (`out_fields`)**: A comma-separated string or a JSON array of field names; both go through the same checks. Every field must be in the tool's `output_fields` allowlist, duplicates are dropped, and array entries must be strings (an entry is one field name, so `"A,B"` inside an array is rejected). `*` on its own expands to that allowlist, so it never requests the restricted location fields, and response attributes outside the requested fields are dropped.
+- **Record IDs**: every listing projects the layer's record ID (`PrimaryKey` for General Offenses, `PermitNumber` for Street Closures), added if the model leaves it out. This applies to the initial request, the correction, the repair and the relaxation, because they all pass this boundary. If ArcGIS returns a listed record whose ID is missing or blank, the run ends as `upstream_error` ("missing PermitNumber for 1 of 3 record(s), so they cannot be cited") instead of listing records it cannot cite. Count requests send no fields and are unchanged.
 - **Sort (`order_by_fields`)**: Up to three `Field [ASC|DESC]` items, each in the tool's `sortable_fields`. An omitted or empty sort still defaults to `OBJECTID DESC`. A sort on any other field is no longer silently replaced with `OBJECTID DESC`: it is rejected like any other contract violation and enters the correction path. In the initial extraction the LLM gets one guardrail correction before anything is sent. In a repair the run ends as `query_rejected`, and in a relaxation the original empty result is kept.
 - **Record count**: 1–50.
 - **Dates**: when the question names dates, the tool's date predicate is ANDed onto the filter and the combined clause is validated again. The LLM's filter may not reference the tool's date fields in that case, so no attempt (correction, repair, or relaxation) can drop or change the requested dates.
+
+### Offense Categories
+
+The General Offenses extraction prompt maps a few everyday phrases to the layer's own `OffenseCustom` labels. The labels were checked against the synthetic fixtures and the live layer's distinct category values:
+
+| Phrase | Filter | Labels it matches |
+|---|---|---|
+| Car break-ins, theft from a car | `(OffenseCustom LIKE '%FROM MOTOR VEHICLE%' OR OffenseCustom LIKE '%FROM VEHICLE%')` | `THEFT FROM MOTOR VEHICLE`, `[23F] THEFT/BURGLARY FROM VEHICLE`, `BURGLARY FROM VEHICLE` |
+| Stolen cars, vehicle theft | `OffenseCustom LIKE '%MOTOR VEHICLE THEFT%'` | `[240] MOTOR VEHICLE THEFT` (not thefts *from* vehicles) |
+| Shoplifting | `OffenseCustom LIKE '%SHOPLIFT%'` | `[23C] SHOPLIFTING`, which does not contain "THEFT" |
+| Theft in general | `OffenseCustom LIKE '%THEFT%'` | Every label containing "THEFT" |
+
+This is prompt guidance only: the model's filter still passes the query contract before anything is sent.
 
 ### Dates and Coverage
 
@@ -208,7 +222,7 @@ A count sends ArcGIS one `returnCountOnly=true` request built by `build_count_re
 - **Missing or malformed count** (absent, a string, negative, a boolean): `upstream_error`, never `0`.
 - **Coverage:** an exact count says how many records the feed holds for the filter, not that the feed is complete. With `partial` or `unconfirmed` coverage, the answer says the total may be incomplete for the unconfirmed days.
 
-The `[ANSWER]` text is rendered only from the validated request and the ArcGIS response, without another LLM call. A count answer states the count, the source layer, the applied filter and dates, and a coverage caveat when one applies; ArcGIS parameter names such as `returnCountOnly` stay in the diagnostic `[STEP 3]` output. A listing answer names the source layer, the filter that was sent, and the date window, states how many records are displayed, and cites the record IDs returned (`PrimaryKey` for General Offenses, `PermitNumber` for Street Closures). Records without an ID are counted as such rather than given one. A listing that fills its record limit says the source may hold more and suggests asking "how many" for the source's total, which is not called exact because coverage may be unconfirmed. Broader results name the original filter that returned nothing.
+The `[ANSWER]` text is rendered only from the validated request and the ArcGIS response, without another LLM call. A count answer states the count, the source layer, the applied filter and dates, and a coverage caveat when one applies; ArcGIS parameter names such as `returnCountOnly` stay in the diagnostic `[STEP 3]` output. A listing answer names the source layer, the filter that was sent, and the date window, states how many records are displayed, and cites the record ID of every displayed record (`PrimaryKey` for General Offenses, `PermitNumber` for Street Closures); a response with a missing ID is an `upstream_error`, so no ID is ever invented. A listing that fills its record limit says the source may hold more and suggests asking "how many" for the source's total, which is not called exact because coverage may be unconfirmed. Broader results name the original filter that returned nothing.
 
 Count example (offline, `python3 replay_scenarios.py --show closures_count_weekend_unconfirmed`):
 
@@ -265,8 +279,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 455 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 456 passed, 4 skipped (as in CI)
+pytest -v                               # 502 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 503 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -354,39 +368,39 @@ python3 -m evaluation run --model oracle [--set paraphrase]                 # re
 
 **Results:**
 
-**Real model: `gemma4-31b-it`** on ASU Research Computing's OpenAI-compatible endpoint. Both sets were recorded on 2026-12-23 and are saved in `evaluation/recordings/model-gemma4-31b-it-*.json`, which `replay` re-scores offline. Labels were frozen before the run and were not changed for cases the model got wrong. The provider returned no errors during either run.
+**Real model: `gemma4-31b-it`** on ASU Research Computing's OpenAI-compatible endpoint, with the same 37 development and 12 paraphrase cases, labels, synthetic data, clock, scoring rules and budgets (200 and 80 LLM calls) for both milestones. Labels were frozen before M5 and were not changed for cases the model got wrong. The provider returned no errors in any of these runs.
 
-| Model result | Development set | Paraphrase set |
-|---|---|---|
-| Routing (cases routed by the model) | 33/33 | 11/11 |
-| Mode (CLI rules) | 37/37 | 12/12 |
-| Filter agreement on synthetic data, initial reply | 28/30 | 9/11 |
-| Filter agreement on synthetic data, final | 29/30 | 8/11 |
-| Outcome | 37/37 | 11/12 |
-| End-to-end pass | **36/37** (33/34 clear, 3/3 ambiguous) | **8/12** (8/11 clear, 0/1 ambiguous) |
-| Cases handled by CLI rules alone | 4/4 | 1/1 |
-| LLM calls | 70 (1.89 per case) | 26 (2.17 per case) |
-| ArcGIS requests | 39 | 12 |
-| Latency per case (wall clock, not scored) | median 5.5 s, max 20.8 s, total 206 s | median 7.6 s, max 11.5 s, total 86 s |
+- **M6 recordings:** `evaluation/recordings/model-gemma4-31b-it-m6-*.json` (2026-12-23). `python3 -m evaluation replay` re-scores these offline, and CI runs it.
+- **M5 recordings:** published at commit `2ae4eb8` and kept unchanged in `evaluation/recordings/m5/`. Replay checks only the top level of `evaluation/recordings/`, so these are no longer replayed by default. Under M6 code the M5 development recording still replays and matches, but the M5 paraphrase recording does not: in P03 the model left `PermitNumber` out, and M6 now adds it, so the request sent differs from the recorded one.
 
-The paraphrase set is small and was written to be harder, so its 8/12 is not directly comparable with the development score.
+| Model result | M5 development | M6 development | M5 paraphrase | M6 paraphrase |
+|---|---|---|---|---|
+| Routing | 33/33 | 33/33 | 11/11 | 11/11 |
+| Mode (CLI rules) | 37/37 | 37/37 | 12/12 | 12/12 |
+| Filter agreement on synthetic data, initial reply | 28/30 | 29/30 | 9/11 | 11/11 |
+| Filter agreement on synthetic data, final | 29/30 | 29/30 | 8/11 | 11/11 |
+| Outcome | 37/37 | 37/37 | 11/12 | 12/12 |
+| End-to-end pass | **36/37** | **36/37** | **8/12** | **12/12** |
+| LLM calls | 70 (1.89 per case) | 64 (1.73 per case) | 26 (2.17 per case) | 22 (1.83 per case) |
+| ArcGIS requests | 39 | 39 | 12 | 13 |
+| Latency per case (wall clock, not scored) | median 5.5 s, max 20.8 s | median 5.5 s, max 11.0 s | median 7.6 s, max 11.5 s | median 5.0 s, max 8.3 s |
 
-**Failures:**
+**What changed between M5 and M6:**
 
-| Case | Question | What happened | Cause |
+| Case | M5 | M6 | Why |
 |---|---|---|---|
-| L05 | "Have there been car break-ins downtown?" | Filtered on `OffenseCustom LIKE '%THEFT%'` instead of thefts from motor vehicles | Model: every theft, not car break-ins |
-| P01 | "Has anyone had their car broken into near Rural Road lately?" | Same confusion: `… OffenseCustom LIKE '%THEFT%'` | Model |
-| P06 | "Count up the shoplifting cases at Tempe Marketplace." | Filtered on THEFT; the category is "[23C] SHOPLIFTING", so it counted 0, not 1 | Model |
-| P03 | "Which streets have lanes blocked off for water line work?" | The corrected filter agreed, but the reply left `PermitNumber` out of `out_fields`, so the answer cited no record IDs and its records could not be checked | Model's field choice, allowed by the agent |
-| P11 | "List incidents on Mill Avenue between 2026-12-14 and 2026-12-16." | The corrected reply asked for more than 50 records; the run ended `query_rejected` | Model, after one correction |
+| L05 "Have there been car break-ins downtown?" | fail | **pass** | Category guidance: the filter now names thefts from vehicles instead of every theft |
+| P01 "Has anyone had their car broken into near Rural Road lately?" | fail | **pass** | Same category guidance |
+| P06 "Count up the shoplifting cases at Tempe Marketplace." | fail | **pass** | Shoplifting guidance: `%SHOPLIFT%` instead of `%THEFT%` |
+| P03 "Which streets have lanes blocked off for water line work?" | fail | **pass** | Record IDs are always projected, so the listed records are cited and checkable |
+| P11 "List incidents on Mill Avenue between 2026-12-14 and 2026-12-16." | fail | **pass** | The model's JSON-array `out_fields` was accepted; in M5 it cost a correction that then asked for more than 50 records |
+| L09 "Are sewer crews blocking any lanes?" | pass | **fail** | The model's filter was identical in both runs: `WorkType LIKE '%Sewer%' AND RestrictionType NOT LIKE '%Closure%'`, which leaves out full closures. M5 passed by accident, because that reply was rejected for `out_fields: null` and the correction dropped the `RestrictionType` clause. M6 sent the model's own filter, which does not match the label. |
 
-**Agent findings from this run** (not fixed in M5):
+LLM calls fell on both sets because replies with array `out_fields` no longer need a correction. L07, L11, D02, D03, D04, V04, P05 and P10 each used one call fewer. A04 used one more: the model asked for 100 records, which the 50-record listing limit, unchanged in M6, sent to a correction.
 
-- `out_fields` given as a JSON list instead of a comma-separated string is rejected and costs a correction call (P03, P11).
-- The model chooses `out_fields`, so it can drop the record ID field, and the answer then cannot cite IDs (P03).
+**Cases used to guide the M6 fixes:** L05, P01 and P06 (category guidance); P03 and the M5 re-run's L07 (record IDs); P03 and P11 (JSON-array `out_fields`). Three of the five paraphrase improvements (P01, P03, P06) come from paraphrase cases that guided the fixes, so the paraphrase set is no longer an unbiased held-out measure for these changes, and its 12/12 should not be read as a general accuracy figure.
 
-An earlier run with `gemini-3.1-flash-lite` was affected by provider 503s, 429 rate limits and timeouts. It also exposed a defect: count questions were corrected when the model added a listing-only `result_record_count` above 50. That is now fixed (listing-only arguments are ignored for counts), so the Gemini recordings no longer replay and were replaced by this run.
+**Earlier model run:** a run with `gemini-3.1-flash-lite` was affected by provider 503s, 429 rate limits and timeouts. It also exposed a defect: count questions were corrected when the model added a listing-only `result_record_count` above 50. That is now fixed (listing-only arguments are ignored for counts), so the Gemini recordings no longer replay and were replaced by the `gemma4-31b-it` runs.
 
 **Oracle recordings, kept separate from the model results** (`evaluation/recordings/oracle.json`, `oracle-paraphrase.json`): replies taken from the labels themselves. They check that labels, synthetic data, CLI rules and scorer agree. They are **not** a model measurement, and their scores say nothing about model accuracy.
 
@@ -421,8 +435,10 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 
 ### Limitations
 
-- **One model, one run per set.** The model results come from a single run of `gemma4-31b-it` per set: small samples (37 and 12 cases), not a stable accuracy estimate.
-- **Model-chosen output fields.** A list-valued `out_fields` costs a correction call, and the model can leave out the record ID field, so an answer may cite no IDs.
+- **One model, one run per set and milestone.** The model results come from single runs of `gemma4-31b-it`: small samples (37 and 12 cases), not a stable accuracy estimate. A re-run of the M5 code on the same day scored 35/37 on the development set, so differences of one case are within run-to-run variation.
+- **The paraphrase set guided M6.** P01, P03, P06 and P11 informed the M6 fixes, so the paraphrase score no longer measures held-out wording.
+- **`out_fields: null` is still rejected** and costs a correction call. Only strings and JSON arrays are accepted.
+- **Offense category guidance is narrow.** It covers car break-ins, stolen vehicles, shoplifting and theft in general. The synthetic burglary labels (`BURGLARY - RESIDENTIAL`, `BURGLARY - COMMERCIAL`) do not appear among the live layer's distinct values, which use labels such as `[220] BURGLARY FORCE`.
 - **Rule-based modes.** Count and grouped-count detection use fixed wording rules. Wording outside them is answered as a listing, or as one total when the grouping is unclear.
 - **Filter agreement is not meaning.** A filter that selects the same synthetic records as the gold filter agrees even if it means something different. Counterexample rows rule out known confusions, not every possible one.
 - **Synthetic evaluation data.** Scores show how the agent handles the labeled questions against small synthetic tables, not how well it answers against the full live data.
@@ -456,8 +472,9 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 │   ├── synthetic.py            # Synthetic ArcGIS server over evaluation/data/
 │   ├── where_eval.py           # Evaluates validated filters against synthetic records
 │   ├── data/                   # Synthetic offenses and closures (JSON)
-│   └── recordings/             # Saved runs that `replay` re-scores offline
+│   └── recordings/             # Saved runs that `replay` re-scores offline (m5/: published M5 runs)
 ├── test_evaluation.py          # Labels, filter evaluator, scoring rules, replay determinism
+├── test_listing_ids_and_fields.py # Record IDs in listings, JSON-array out_fields, offense categories
 ├── drift_check.py              # Compares live layer metadata with the stored contract
 ├── contracts/arcgis_layers.json# Fields and capabilities TempeSense relies on
 ├── test_drift_check.py         # Offline drift comparison and failure classification
