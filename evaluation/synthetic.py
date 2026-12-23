@@ -82,8 +82,15 @@ def layer_metadata(profile: Optional[Mapping[str, Any]] = None) -> TransportResp
 class SyntheticArcGISTransport:
     """An ArcGISTransport over the synthetic records; it never touches the network."""
 
-    def __init__(self, tools: List[BaseMunicipalTool], metadata_profile: Optional[Mapping[str, Any]] = None) -> None:
-        self._records_by_endpoint = {tool.endpoint: RECORDS[tool.name] for tool in tools}
+    def __init__(
+        self,
+        tools: List[BaseMunicipalTool],
+        metadata_profile: Optional[Mapping[str, Any]] = None,
+        records: Optional[Mapping[str, List[Dict[str, Any]]]] = None,
+    ) -> None:
+        """records, keyed by tool name, replaces that layer's evaluation records (for focused tests)."""
+        layers = {**RECORDS, **(records or {})}
+        self._records_by_endpoint = {tool.endpoint: layers[tool.name] for tool in tools}
         self._metadata_profile = metadata_profile
 
     def send(self, request: Any, timeout: float) -> TransportResponse:

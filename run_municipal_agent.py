@@ -700,12 +700,23 @@ class ArcGISCountResponse:
     count: int
 
 
-class ArcGISClient:
-    """Dispatches ArcGIS queries; every request passes build_query_request and the run budget."""
+class UnregisteredEndpointError(RuntimeError):
+    """A request addressed to a URL outside the tool registry; a bug, never sent."""
 
-    def __init__(self, transport: ArcGISTransport, budget: RunBudget) -> None:
+
+class ArcGISClient:
+    """
+    Dispatches ArcGIS queries; every request passes build_query_request and the
+    run budget. With allowed_urls (the agent passes its registry's), a request
+    to any other URL is refused before it is sent.
+    """
+
+    def __init__(
+        self, transport: ArcGISTransport, budget: RunBudget, allowed_urls: Optional[FrozenSet[str]] = None
+    ) -> None:
         self._transport = transport
         self._budget = budget
+        self._allowed_urls = allowed_urls
 
     def fetch(
         self, tool: "BaseMunicipalTool", args: BaseModel, date_window: Optional[DateWindow] = None
@@ -737,6 +748,8 @@ class ArcGISClient:
         return payload
 
     def _send(self, request: "ArcGISRequest") -> TransportResponse:
+        if self._allowed_urls is not None and request.endpoint not in self._allowed_urls:
+            raise UnregisteredEndpointError(f"refusing to send a request to unregistered URL {request.endpoint}")
         timeout = self._budget.start_arcgis_request(ARCGIS_TIMEOUT_SECONDS)
         try:
             return self._transport.send(request, timeout)
@@ -844,6 +857,12 @@ class BaseMunicipalTool(abc.ABC):
     record_id_field: Optional[str] = None
     # A sentence every answer from this source carries, for what its records cannot show.
     answer_caveat: Optional[str] = None
+    # Record categories a follow-up such as "only thefts" can apply without a model call.
+    category_filters: Tuple["CategoryFilter", ...] = ()
+    # Words (regular expressions) that mark a chat message as a question for this source.
+    topic_words: Tuple[str, ...] = ()
+    # A question this source answers, offered in scope replies and clarifications.
+    example_question: str = ""
     args_schema: Type[BaseModel]
     system_prompt: str
     zero_records_hint: str
@@ -936,6 +955,43 @@ GENERAL_OFFENSES_SORTABLE_FIELDS: FrozenSet[str] = frozenset(
 )
 
 
+class CategoryFilter(NamedTuple):
+    """A record category a follow-up can name ("only thefts") and the condition that selects it."""
+
+    label: str
+    phrase: "re.Pattern[str]"
+    condition: str
+
+
+# The offense categories of GeneralOffensesTool.system_prompt as conditions, so a
+# follow-up applies the same rules the model is given. Specific categories come
+# first: "car thefts" must not be read as every theft.
+OFFENSE_CATEGORY_FILTERS: Tuple[CategoryFilter, ...] = tuple(
+    CategoryFilter(label, re.compile(rf"\b(?:{phrase})\b", re.IGNORECASE), condition)
+    for label, phrase, condition in (
+        (
+            "car break-ins",
+            r"car\s+break[\s-]?ins?|cars?\s+(?:that\s+were\s+)?broken\s+into"
+            r"|thefts?\s+from\s+(?:cars?|vehicles?|motor\s+vehicles?)",
+            "(OffenseCustom LIKE '%FROM MOTOR VEHICLE%' OR OffenseCustom LIKE '%FROM VEHICLE%')",
+        ),
+        (
+            "stolen vehicles",
+            r"stolen\s+(?:cars?|vehicles?)|(?:car|auto|vehicle|motor\s+vehicle)\s+thefts?",
+            "OffenseCustom LIKE '%MOTOR VEHICLE THEFT%'",
+        ),
+        ("shoplifting", r"shoplift(?:ing|ers?|s)?", "OffenseCustom LIKE '%SHOPLIFT%'"),
+        ("thefts", r"thefts?|stealing", "OffenseCustom LIKE '%THEFT%'"),
+        ("burglaries", r"burglar(?:y|ies)", "OffenseCustom LIKE '%BURGLARY%'"),
+        ("assaults", r"(?:aggravated\s+)?assaults?", "OffenseCustom LIKE '%ASSAULT%'"),
+        ("drug offenses", r"drugs?|narcotics?", "OffenseCustom LIKE '%DRUG%'"),
+        ("trespassing", r"trespass(?:ing|es)?", "OffenseCustom LIKE '%TRESPASS%'"),
+        ("criminal damage", r"(?:criminal|property)\s+damage", "OffenseCustom LIKE '%DAMAGE%'"),
+        ("disorderly conduct", r"disorderly(?:\s+conduct)?", "OffenseCustom LIKE '%DISORDERLY%'"),
+    )
+)
+
+
 class ListingQueryArgs(BaseModel):
     """
     Structured query arguments shared by every tool. Subclasses set the default
@@ -995,6 +1051,12 @@ class GeneralOffensesTool(BaseMunicipalTool):
     sortable_fields = GENERAL_OFFENSES_SORTABLE_FIELDS
     date_filter = InstantDateFilter("OccurrenceDatetime")
     record_id_field = "PrimaryKey"
+    example_question = "Any thefts near ASU yesterday?"
+    category_filters = OFFENSE_CATEGORY_FILTERS
+    topic_words = (
+        r"offen[cs]es?", r"crimes?", r"criminal", r"police", r"incidents?", r"reported", r"arrests?",
+        r"robb(?:ery|eries|ed|ing)", r"vandal\w*", r"stolen", r"steal\w*", r"break[\s-]?ins?",
+    )
     args_schema = GeneralOffensesQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1162,6 +1224,11 @@ class StreetClosuresTool(BaseMunicipalTool):
     sortable_fields = STREET_CLOSURES_SORTABLE_FIELDS
     date_filter = SpanDateFilter(start_field="StartDate", end_field="EndDate")
     record_id_field = "PermitNumber"
+    topic_words = (
+        r"closures?", r"closed", r"closing", r"barricades?", r"lanes?", r"detours?", r"road\s*work",
+        r"traffic", r"restrictions?", r"restricted", r"blocked", r"shut",
+    )
+    example_question = "Is University Drive closed this weekend?"
     args_schema = StreetClosuresQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1361,6 +1428,11 @@ class BuildingPermitsTool(BaseMunicipalTool):
         "A permit records work the city authorized; it does not show whether work is "
         "under way or where crews are now."
     )
+    topic_words = (
+        r"permits?", r"permitted", r"demolition", r"demolish\w*", r"remodel\w*", r"building\s+safety",
+        r"approv\w*", r"authoriz\w*",
+    )
+    example_question = "What demolition permits were issued on Mill Ave?"
     args_schema = BuildingPermitsQueryArgs
     zero_records_hint = (
         "Explore alternative candidate possibilities: "
@@ -1469,6 +1541,12 @@ class ToolRegistry:
     def get_tool_names(self) -> List[str]:
         """Return all registered tool names."""
         return list(self._tools.keys())
+
+    def registered_urls(self) -> FrozenSet[str]:
+        """Every URL TempeSense may request: each layer's query endpoint and its metadata URL."""
+        return frozenset(
+            url for tool in self._tools.values() for url in (tool.endpoint, build_metadata_request(tool).endpoint)
+        )
 
     def get_routing_descriptions(self) -> str:
         """Format registered tools with their names and descriptions for the intent router prompt."""
@@ -1778,15 +1856,22 @@ class _Retrieval(NamedTuple):
 @dataclass(frozen=True)
 class QueryContext:
     """
-    The validated source, filter and resolved dates of one answered question.
-    A follow-up count reuses it; broadened marks an answer whose records came
-    from a relaxed query rather than the one the user asked.
+    The validated source, filter, resolved dates and mode of one answered
+    question, which follow-ups reuse. The filter never contains the date
+    predicate: dates are kept apart so a follow-up can replace them cleanly.
+    broadened marks an answer whose records came from a relaxed query rather
+    than the one the user asked. A listing also keeps its fields, sort and
+    record limit, so an edited listing shows the same columns.
     """
 
     tool_name: str
     filter_where: str
     date_window: Optional[DateWindow]
     broadened: bool = False
+    mode: str = AnswerMode.LIST
+    out_fields: Optional[str] = None
+    order_by_fields: Optional[str] = None
+    result_record_count: Optional[int] = None
 
     @classmethod
     def from_result(cls, result: Mapping[str, Any]) -> Optional["QueryContext"]:
@@ -1804,7 +1889,48 @@ class QueryContext:
             if window
             else None
         )
-        return cls(result["tool"], result["filter"], date_window, broadened=result.get("broadened_from") is not None)
+        mode = result.get("mode", AnswerMode.LIST)
+        listing = result.get("arguments") if mode == AnswerMode.LIST else None
+        return cls(
+            result["tool"],
+            result["filter"],
+            date_window,
+            broadened=result.get("broadened_from") is not None,
+            mode=mode,
+            out_fields=listing.get("out_fields") if listing else None,
+            order_by_fields=listing.get("order_by_fields") if listing else None,
+            result_record_count=listing.get("result_record_count") if listing else None,
+        )
+
+
+@dataclass(frozen=True)
+class FollowUpEdit:
+    """
+    A change to the previous answer's query, applied without re-routing.
+
+    date_window replaces the previous dates when set. narrow_where is a
+    condition ANDed onto the previous filter; with model_narrowing the model
+    proposes it instead. count switches a listing to a count. Anything left
+    unset keeps the previous value.
+    """
+
+    date_window: Optional[DateWindow] = None
+    narrow_where: Optional[str] = None
+    model_narrowing: bool = False
+    count: bool = False
+
+
+class FollowUpRejected(ValueError):
+    """
+    A follow-up edit that cannot apply to the previous query; no ArcGIS request was sent.
+
+    llm_calls counts the model calls made before the refusal (a proposed narrowing
+    that turned out unusable), so the turn still reports them.
+    """
+
+    def __init__(self, message: str, llm_calls: int = 0) -> None:
+        super().__init__(message)
+        self.llm_calls = llm_calls
 
 
 @dataclass
@@ -1825,6 +1951,66 @@ def _describe_broadening(original: ArcGISQueryRequest, broader: ArcGISQueryReque
     before = {**original.as_arguments(), "where": original.filter_where}
     after = {**broader.as_arguments(), "where": broader.filter_where}
     return [f"{name}: {before[name]} -> {after[name]}" for name in before if before[name] != after[name]]
+
+
+def _narrowed_filter(tool: "BaseMunicipalTool", base_filter: str, narrowing: Optional[str]) -> str:
+    """
+    The previous filter ANDed with one more condition, validated for the tool.
+    Raises FollowUpRejected when the condition is invalid for the tool, touches
+    its date fields, or constrains a field the previous filter already uses:
+    adding to or replacing that condition would be a guess.
+    """
+    if narrowing is None:
+        return base_filter
+    try:
+        condition, condition_fields = _parse_where(narrowing, tool.output_fields)
+        _, base_fields = _parse_where(base_filter, tool.output_fields)
+    except QueryContractError as rejection:
+        raise FollowUpRejected(f"That change cannot apply to {tool.display_name}: {rejection}") from None
+    date_fields = set(tool.date_filter.fields) if tool.date_filter else set()
+    if condition_fields & date_fields:
+        raise FollowUpRejected("Dates are set from the conversation, not by a filter condition.")
+    if condition in base_filter:
+        return base_filter
+    shared = sorted(condition_fields & base_fields)
+    if shared:
+        raise FollowUpRejected(
+            f"The previous answer is already limited by {', '.join(shared)} ({base_filter}), so it is unclear "
+            "whether to add this condition or replace that one."
+        )
+    combined = condition if base_filter == "1 = 1" else f"({base_filter}) AND {condition}"
+    return normalize_where_clause(combined, tool.output_fields)
+
+
+def _follow_up_arguments(
+    tool: "BaseMunicipalTool",
+    context: "QueryContext",
+    filter_where: str,
+    date_window: Optional[DateWindow],
+    mode: str,
+) -> Any:
+    """Arguments for an edited query, validated through the same request builders as any other."""
+    if mode == AnswerMode.COUNT:
+        args: Any = SimpleNamespace(where=filter_where)
+    else:
+        listing = {
+            "out_fields": context.out_fields,
+            "order_by_fields": context.order_by_fields,
+            "result_record_count": context.result_record_count,
+        }
+        try:
+            args = tool.args_schema(where=filter_where, **{k: v for k, v in listing.items() if v is not None})
+        except ValidationError as exc:
+            raise FollowUpRejected(f"The edited query is not valid: {exc.errors()[0]['msg']}") from None
+    try:
+        # Checked here so a rejected edit sends nothing; dispatch validates again.
+        if mode == AnswerMode.COUNT:
+            build_count_request(tool, args, date_window)
+        else:
+            build_query_request(tool, args, date_window)
+    except QueryContractError as rejection:
+        raise FollowUpRejected(f"The edited query was rejected before dispatch: {rejection}") from None
+    return args
 
 
 def _outcome_for_failure(failure: Exception) -> str:
@@ -2000,7 +2186,7 @@ class MunicipalAgent:
         print(f"  Target Service:   {tool.display_name}")
         print(f"  AI Model:         {self.llm.name}")
 
-        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget)
+        run = _Run(user_query, tool, self._client(budget), budget)
         if is_count_question(user_query):
             run.mode = AnswerMode.COUNT
         print(f"  Answer Mode:      {run.mode}")
@@ -2021,44 +2207,98 @@ class MunicipalAgent:
         return self._finish(run, response, outcome, detail, broadened_from)
 
     def count_follow_up(self, question: str, context: "QueryContext") -> Dict[str, Any]:
-        """
-        Count the records of an earlier validated query without an LLM call.
+        """Count the records of an earlier validated query without an LLM call."""
+        return self.run_follow_up(question, context, FollowUpEdit(count=True))
 
-        The count reuses the context's source, filter and resolved date window,
-        so the dates stay those of the earlier answer even if the clock has
-        moved on. The filter passes build_count_request again before sending.
+    def run_follow_up(self, question: str, context: "QueryContext", edit: FollowUpEdit) -> Dict[str, Any]:
+        """
+        Run an earlier validated query again with one edit applied.
+
+        The source, filter, dates and mode come from the context unless the edit
+        changes them; resolved dates stay those of the earlier answer even if the
+        clock has moved on. The edited query passes the same validation boundary
+        before anything is sent. Only a model-proposed narrowing calls the LLM.
+        Raises FollowUpRejected, before any ArcGIS request, when the edit cannot
+        apply to the previous query.
         """
         budget = self.budget_factory()
         print("=" * 80)
-        print("  TEMPESENSE: FOLLOW-UP COUNT")
+        print("  TEMPESENSE: FOLLOW-UP")
         print("=" * 80)
         print(f"[INPUT QUERY]: \"{question}\"\n")
         tool = self.registry.get(context.tool_name)
         if tool is None:
             raise ValueError(f"unknown tool in follow-up context: {context.tool_name!r}")
+        mode = AnswerMode.COUNT if edit.count else context.mode
+        date_window = edit.date_window if edit.date_window is not None else context.date_window
+        if edit.date_window is not None and tool.date_filter is None:
+            raise FollowUpRejected(f"{tool.display_name} has no date field, so the previous answer cannot be limited by date.")
+
         print("[STEP 1: REUSING THE PREVIOUS QUERY]")
         print(f"  Target Service:   {tool.display_name}")
-        print(f"  Filter:           {context.filter_where}")
-        run = _Run(
-            question, tool, ArcGISClient(self.transport, budget), budget,
-            date_window=context.date_window, mode=AnswerMode.COUNT,
-        )
-        response: Optional[ArcGISCountResponse] = None
+        print(f"  Previous filter:  {context.filter_where}")
+        try:
+            narrowing = edit.narrow_where
+            if edit.model_narrowing:
+                narrowing = self._llm_propose_narrowing(question, tool, context, budget)
+            filter_where = _narrowed_filter(tool, context.filter_where, narrowing)
+            args = _follow_up_arguments(tool, context, filter_where, date_window, mode)
+        except FollowUpRejected as rejection:
+            raise FollowUpRejected(str(rejection), llm_calls=budget.llm_calls) from None
+        print(f"  Filter:           {filter_where}")
+        if date_window is not None:
+            print(f"  Dates:            {date_window.describe()}, Phoenix time, inclusive")
+        print(f"  Answer Mode:      {mode}")
+
+        run = _Run(question, tool, self._client(budget), budget, date_window=date_window, mode=mode)
+        response: Optional[Union[ArcGISResponse, ArcGISCountResponse]] = None
         try:
             if run.date_window is not None:
                 run.coverage = self._check_coverage(run)
             if run.coverage is not None and run.coverage.status == CoverageStatus.OUTSIDE:
                 outcome, detail = RunOutcome.OUTSIDE_COVERAGE, run.coverage.summary
             else:
-                response = self._dispatch_count(run, SimpleNamespace(where=context.filter_where))
-                scope = f" for {run.date_window.describe()}" if run.date_window is not None else ""
-                outcome = RunOutcome.SUCCESS
-                detail = self._with_coverage_note(
-                    run, outcome, f"The source reports {response.count} matching record(s){scope}."
-                )
+                response = self._dispatch(run, args)
+                outcome, detail = self._follow_up_outcome(run, response)
+                detail = self._with_coverage_note(run, outcome, detail)
         except _EXPECTED_FAILURES as failure:
             outcome, detail = _outcome_for_failure(failure), str(failure)
         return self._finish(run, response, outcome, detail)
+
+    def _follow_up_outcome(self, run: "_Run", response: Union[ArcGISResponse, ArcGISCountResponse]) -> Tuple[str, str]:
+        scope = f" for {run.date_window.describe()}" if run.date_window is not None else ""
+        if isinstance(response, ArcGISCountResponse):
+            return RunOutcome.SUCCESS, f"The source reports {response.count} matching record(s){scope}."
+        if response.features:
+            return RunOutcome.SUCCESS, f"Retrieved {len(response.features)} record(s)."
+        # No relaxation: the user just named this filter, so broader records would
+        # answer a different question than the one asked.
+        return RunOutcome.NO_RESULTS, f"{self._none_found(run)}{scope}."
+
+    def _llm_propose_narrowing(
+        self, question: str, tool: BaseMunicipalTool, context: "QueryContext", budget: RunBudget
+    ) -> str:
+        """Ask the model for one condition that narrows the previous filter; raise FollowUpRejected otherwise."""
+        system_prompt = tool.system_prompt + (
+            "\n\nFOLLOW-UP EDIT: The user is narrowing the previous answer, whose filter was: "
+            f"{context.filter_where}\n"
+            "Reply with a JSON object {\"action\": \"narrow\", \"where\": \"<condition>\"}, where the condition "
+            "is ANDed onto the previous filter. Use only the valid schema fields, do not repeat the previous "
+            f"filter, and do not add conditions on {list(tool.date_filter.fields) if tool.date_filter else []}: "
+            "dates are handled separately.\n"
+            "If the message does not clearly narrow the previous results (it changes the place, the subject "
+            "or the dataset, or it is unclear), reply {\"action\": \"unclear\"}."
+        )
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": question}]
+        try:
+            reply = self._complete_json(messages, budget)
+        except (QueryContractError, LLMUnavailableError, BudgetExhausted) as failure:
+            raise FollowUpRejected(f"The change could not be interpreted ({failure}).") from None
+        where = reply.get("where")
+        if reply.get("action") != "narrow" or not isinstance(where, str) or not where.strip():
+            raise FollowUpRejected("The change does not clearly narrow the previous answer.")
+        print(f"  Model narrowing:  {where}")
+        return where
 
     def _finish(
         self,
@@ -2104,7 +2344,7 @@ class MunicipalAgent:
         if tool is not None:
             print(f"  Explicit Tool:    {tool.name}")
         print(f"  Answer Mode:      {AnswerMode.GROUPED_COUNT} (refused before routing)")
-        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget, mode=AnswerMode.GROUPED_COUNT)
+        run = _Run(user_query, tool, self._client(budget), budget, mode=AnswerMode.GROUPED_COUNT)
         outcome, detail = RunOutcome.UNSUPPORTED_QUESTION, _grouped_count_message(user_query, phrase)
         self._print_outcome(run, None, outcome, detail)
         return self._result(run, None, outcome, detail)
@@ -2118,7 +2358,7 @@ class MunicipalAgent:
         if tool is not None:
             print(f"  Explicit Tool:    {tool.name}")
         print("  Real-time crew locations are not in any source (refused before routing)")
-        run = _Run(user_query, tool, ArcGISClient(self.transport, budget), budget)
+        run = _Run(user_query, tool, self._client(budget), budget)
         if is_count_question(user_query):
             run.mode = AnswerMode.COUNT
         outcome, detail = RunOutcome.UNSUPPORTED_QUESTION, REALTIME_CREW_MESSAGE
@@ -2170,9 +2410,15 @@ class MunicipalAgent:
         print(f"  Selected Tool:    {tool.name}")
         return tool
 
+    def _client(self, budget: RunBudget) -> ArcGISClient:
+        return ArcGISClient(self.transport, budget, self.registry.registered_urls())
+
+    def today(self) -> date:
+        """Today's Phoenix calendar date by the agent's clock."""
+        return self.clock().astimezone(PHOENIX).date()
+
     def _resolve_date_window(self, run: "_Run") -> Optional[DateWindow]:
-        today = self.clock().astimezone(PHOENIX).date()
-        window = parse_date_window(run.query, today)
+        window = parse_date_window(run.query, self.today())
         if window is None:
             return None
         if run.tool.date_filter is None:

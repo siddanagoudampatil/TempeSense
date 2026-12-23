@@ -17,13 +17,10 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from conversation import SessionStore, answer_turn, is_count_follow_up
+from conversation import SessionStore, answer_turn
 from dates_and_coverage import PHOENIX, CalendarDateFilter
-from run_municipal_agent import (
-    MunicipalAgent,
-    asks_for_realtime_crew_location,
-    grouped_count_phrase,
-)
+from intents import OUT_OF_SCOPE, demo_scope_message, interpret_by_rules, without_pleasantries
+from run_municipal_agent import MunicipalAgent
 from webapp.demo import DemoCatalog
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -68,20 +65,30 @@ def create_app(
     def chat(request: ChatRequest) -> Dict[str, Any]:
         session_id, session = sessions.get_or_create(request.session_id)
         question = request.question.strip()
-        if demo is not None and _outside_demo(demo, question):
-            examples = "; ".join(f"\"{e['question']}\"" for e in demo.examples)
-            return {
-                "session_id": session_id,
-                "kind": "clarification",
-                "follow_up": False,
-                "message": f"Demo mode answers only its example questions, since no model is connected. Try: {examples}",
-            }
+        if demo is not None:
+            gated = _demo_gate(demo, agent, question, session.context)
+            if gated is not None:
+                return {"session_id": session_id, "follow_up": False, "interpreted_by": "rules",
+                        "interpretation_llm_calls": 0, **gated}
         turn = answer_turn(agent, session, question)
-        response: Dict[str, Any] = {"session_id": session_id, "kind": turn["kind"], "follow_up": turn["follow_up"]}
-        if turn["kind"] == "clarification":
+        response: Dict[str, Any] = {
+            "session_id": session_id,
+            "kind": turn["kind"],
+            "follow_up": turn["follow_up"],
+            "intent": turn["intent"],
+            "interpreted_by": turn["interpreted_by"],
+            "interpretation_llm_calls": turn["interpretation_llm_calls"],
+        }
+        if turn["kind"] in ("clarification", "reply"):
             response["message"] = turn["message"]
+            # Replies and clarifications send nothing to ArcGIS; a refused model edit still cost a call.
+            response["llm_calls"] = turn.get("llm_calls", 0) + turn["interpretation_llm_calls"]
+            response["arcgis_requests"] = 0
         else:
             response.update(present(turn["result"], tools))
+            response["follow_up_edit"] = turn.get("edit", [])
+            # The interpretation's model call, if any, counts toward the turn's total.
+            response["llm_calls"] += turn["interpretation_llm_calls"]
         return response
 
     @app.post("/api/reset")
@@ -92,14 +99,27 @@ def create_app(
     return app
 
 
-def _outside_demo(demo: DemoCatalog, question: str) -> bool:
-    # Follow-ups and questions refused before routing need no model, so they work in the demo.
-    needs_no_model = (
-        is_count_follow_up(question)
-        or grouped_count_phrase(question) is not None
-        or asks_for_realtime_crew_location(question)
-    )
-    return not needs_no_model and demo.label(question) is None
+def _demo_gate(demo: DemoCatalog, agent: MunicipalAgent, question: str, context: Any) -> Optional[Dict[str, Any]]:
+    """
+    The demo's own reply for a message it cannot answer without a model, or None
+    to answer normally. Labeled questions (after any leading greeting), replies,
+    refusals and rule-based follow-ups need no model. A Tempe question without a
+    synthetic example gets the list of examples; wording only a model could
+    interpret gets the scope and what the demo can do. Neither sends anything.
+    """
+    by_rules = interpret_by_rules(agent, question, context)
+    if demo.label(without_pleasantries(question)) is not None:
+        return None
+    if by_rules is None:
+        return {"kind": "reply", "intent": OUT_OF_SCOPE, "message": demo_scope_message(agent)}
+    if by_rules.needs_model:
+        examples = "; ".join(f"\"{e['question']}\"" for e in demo.examples)
+        return {
+            "kind": "clarification",
+            "intent": by_rules.intent,
+            "message": f"Demo mode answers only its example questions, since no model is connected. Try: {examples}",
+        }
+    return None
 
 
 def present(result: Mapping[str, Any], tools: Mapping[str, Any]) -> Dict[str, Any]:

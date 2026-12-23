@@ -26,7 +26,7 @@ class UnsupportedDateError(ValueError):
 
 
 SUPPORTED_DATE_INPUTS = (
-    "'today', 'this weekend', a single date (2026-12-19 or 12/19/2026), "
+    "'today', 'yesterday', 'this weekend', a single date (2026-12-19 or 12/19/2026), "
     "or a range such as 'from 2026-12-01 to 2026-12-07'"
 )
 
@@ -70,6 +70,8 @@ _RANGE_PATTERN = re.compile(
 )
 _SINGLE_DATE_PATTERN = re.compile(_DATE)
 _TODAY_PATTERN = re.compile(r"\btoday\b", re.IGNORECASE)
+# "The day before yesterday" and "since yesterday" name other windows; they are rejected below.
+_YESTERDAY_PATTERN = re.compile(r"(?<!before\s)(?<!since\s)\byesterday\b", re.IGNORECASE)
 _THIS_WEEKEND_PATTERN = re.compile(r"\bthis\s+weekend\b", re.IGNORECASE)
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = (
@@ -96,7 +98,7 @@ _MONTH_OR_YEAR_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_PATTERN = re.compile(
-    r"\b(?:yesterday|tomorrow|tonight|(?:(?:last|next|past|coming)\s+)?weekend"
+    r"\b(?:tomorrow|tonight|(?:day\s+before|since)\s+yesterday|(?:(?:last|next|past|coming)\s+)?weekend"
     r"|(?:last|next|past|this|coming)\s+(?:week|month|year|morning|afternoon|evening|night)"
     r"|(?:(?:on|this|next|last|coming|past)\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
     re.IGNORECASE,
@@ -106,9 +108,9 @@ def parse_date_window(question: str, today: date) -> Optional[DateWindow]:
     """
     Find the one date window a question asks about, or None if it names no dates.
 
-    User dates are inclusive. "This weekend" is the Saturday and Sunday of the
-    current week: the coming one from Monday to Friday, the current one on
-    Saturday or Sunday. Raises UnsupportedDateError for other date phrases,
+    User dates are inclusive. "Yesterday" is the Phoenix calendar day before
+    today. "This weekend" is the Saturday and Sunday of the current week: the
+    coming one from Monday to Friday, the current one on Saturday or Sunday. Raises UnsupportedDateError for other date phrases,
     invalid dates, reversed ranges, or more than one date expression.
     """
     windows: List[DateWindow] = []
@@ -124,11 +126,25 @@ def parse_date_window(question: str, today: date) -> Optional[DateWindow]:
     take(_SINGLE_DATE_PATTERN, lambda m: _explicit_range(m.group(1), m.group(1)))
     take(_THIS_WEEKEND_PATTERN, lambda m: _this_weekend(today))
     take(_TODAY_PATTERN, lambda m: DateWindow(today, today, "today"))
+    take(_YESTERDAY_PATTERN, lambda m: DateWindow(today - timedelta(days=1), today - timedelta(days=1), "yesterday"))
 
     _reject_unsupported_dates(remaining, today)
     if len(windows) > 1:
         raise UnsupportedDateError(f"ask about one date range at a time; use {SUPPORTED_DATE_INPUTS}")
     return windows[0] if windows else None
+
+
+def strip_date_phrases(text: str) -> str:
+    """
+    The text with every date expression removed, supported or not. Callers use
+    the rest to tell a bare date ("yesterday?") from a question about something.
+    """
+    for pattern in (
+        _RANGE_PATTERN, _SINGLE_DATE_PATTERN, _THIS_WEEKEND_PATTERN, _TODAY_PATTERN, _YESTERDAY_PATTERN,
+        _MONTH_DAY_PATTERN, _MONTH_OR_YEAR_PATTERN, _RELATIVE_PATTERN,
+    ):
+        text = pattern.sub(" ", text)
+    return text
 
 
 def _reject_unsupported_dates(text: str, today: date) -> None:
@@ -145,7 +161,7 @@ def _reject_unsupported_dates(text: str, today: date) -> None:
     relative = _RELATIVE_PATTERN.search(text)
     if relative:
         raise UnsupportedDateError(
-            f"'{relative.group(0)}' is not a supported date phrase; use 'today', 'this weekend', "
+            f"'{relative.group(0)}' is not a supported date phrase; use 'today', 'yesterday', 'this weekend', "
             f"or a date such as {today.isoformat()}"
         )
 

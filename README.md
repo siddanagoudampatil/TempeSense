@@ -14,7 +14,7 @@ Modern municipal open-data portals are partitioned across disparate services wit
 - **Query Contract Guardrails**: Every ArcGIS query — the initial extraction, the guardrail correction, the repair after a query error, and the zero-result relaxation — passes one validation boundary before dispatch. It checks the filter against a supported grammar, every output and sort field against per-tool allowlists, and the record count. `Latitude`, `Longitude`, `XCoordinate`, and `YCoordinate` are never requested or returned.
 - **Bounded Error Recovery**: At most one guardrail correction, one repair after a query error, and one zero-result relaxation, all within a shared per-run budget of LLM calls, ArcGIS requests, and a deadline for starting requests (see [Run Budget](#run-budget)). Upstream failures (5xx and other non-400 HTTP errors, network errors, malformed responses) end the run without an LLM repair.
 - **Reported Outcomes**: Every run reports what happened (`success`, `no_results`, `query_rejected`, `query_failed`, `upstream_error`, `llm_unavailable`, `budget_exhausted`, `unsupported_date`, `unsupported_question`, or `outside_coverage`) together with its LLM and ArcGIS call counts.
-- **Dates and Source Coverage**: "today", "this weekend", and explicit date ranges become validated date predicates in Phoenix time, and dated answers say whether coverage for the requested days is confirmed (see [Dates and Coverage](#dates-and-coverage)).
+- **Dates and Source Coverage**: "today", "yesterday", "this weekend", and explicit date ranges become validated date predicates in Phoenix time, and dated answers say whether coverage for the requested days is confirmed (see [Dates and Coverage](#dates-and-coverage)).
 - **Exact Counts and Grounded Answers**: "How many …" questions get the source's own server-side count instead of a listing, and every answer is rendered from the validated request and the ArcGIS response, citing the layer, filter, dates, and returned record IDs, with no extra LLM call (see [Counts and Answers](#counts-and-answers)).
 - **Zero-Authentication Public REST Connectivity**: Fetches authentic feature attributes directly from official City of Tempe ArcGIS FeatureServers.
 
@@ -99,6 +99,7 @@ Everything below runs offline, with no API key, LLM, or network access:
 python3 demo_offline.py                    # outcomes and call counts for three scripted runs
 python3 -m webapp --demo                   # chat UI on synthetic data: http://127.0.0.1:8000
 python3 -m evaluation replay               # re-score the saved evaluation offline
+python3 -m evaluation intents --model none # the chat's interpretation cases, rules only
 TEMPESENSE_BLOCK_NETWORK=1 pytest -q       # full offline suite
 ```
 
@@ -160,24 +161,65 @@ python3 -m webapp --demo --port 8765
 
 Open http://127.0.0.1:8000. The server listens on 127.0.0.1 only. The model key stays in the server's environment: the page talks only to `/api/chat`, `/api/reset` and `/api/info`, and no response carries the key. Each answer shows the grounded answer text, the source layer, the validated filter, the requested dates and how they were matched, the record IDs, the count for count questions, the LLM and ArcGIS call counts, and any coverage or broader-results caveat. Below that is a table of the returned fields. Dates in the table are Phoenix time for offenses and closures, and the calendar day for permits.
 
-**Demo mode** runs the real agent with the evaluation's synthetic ArcGIS server, a fixed clock (Wednesday 2026-12-16, so "this weekend" is 2026-12-19 to 2026-12-20), and label-derived replies in place of a model, like the evaluation's oracle. It answers the example questions in `webapp/demo_examples.json` and every labeled evaluation question. Follow-up counts, grouped counts and real-time crew questions need no model, so they work for any wording. Any other question gets a list of the examples.
+**Demo mode** runs the real agent with the evaluation's synthetic ArcGIS server, a fixed clock (Wednesday 2026-12-16, so "this weekend" is 2026-12-19 to 2026-12-20), and label-derived replies in place of a model, like the evaluation's oracle. It needs no credentials. What it answers:
+
+- The example questions in `webapp/demo_examples.json` and every labeled evaluation question, also after a leading greeting: "Hi, show closures on University Drive this weekend." runs the same synthetic query as the example.
+- Everything the rules decide without a model: greetings, thanks, "What can you do?", requests to use another API or URL, questions about people the sources do not record, grouped counts, real-time crew questions, and count, date and category follow-ups.
+- A Tempe question without a synthetic example ("Show thefts on Rural Road.") gets the list of examples. Wording that only a model could interpret ("Who won the World Cup?", "Mill Ave") gets a short scope reply naming the three sources. Neither sends anything to ArcGIS.
 
 **The two-turn example:**
 
 1. "Show closures on University Drive this weekend." lists 2 closures (SYN-TCP-102, SYN-TCP-101) for 2026-12-19 to 2026-12-20, with 2 LLM calls and 2 ArcGIS requests (layer metadata, then the listing).
 2. "How many are there?" reports "City of Tempe Active Street Closures & Barricades reports 2 matching records. Filter: StreetLocation LIKE '%UNIVERSITY%'. Dates: this weekend (2026-12-19 to 2026-12-20), Phoenix time. …", with **0 LLM calls**. The count request goes to the same layer with the same `where`, `returnCountOnly=true`, and no `outFields`, `orderByFields` or `resultRecordCount`.
 
-**How the follow-up works** (`conversation.py`):
+**The ASU multi-turn example** (demo mode, which answers it from the evaluation's synthetic offenses):
 
-- After each new question, the session keeps one context: the validated source, filter and resolved date window of the answer, if the question was answered (`success` or `no_results`). A question that ended any other way leaves no context.
-- A follow-up is a count that names nothing new: "How many are there?", "How many of them?", "Count them", "What's the total?". It reuses the context through `MunicipalAgent.count_follow_up`, which sends the filter through the same validated count path (`build_count_request`) with the stored dates. A dated follow-up keeps the original days even if the clock has moved on, and it still checks coverage. After an empty answer, it counts the original query, so it reports 0.
-- With no context, or when the previous answer showed broader results, the app asks a clarifying question and sends nothing.
-- Any other question, including "How many closures are on Mill Ave?", is a new question: it is routed and answered normally and replaces the context. So a question about permits after one about closures makes the next "How many are there?" count permits.
+| You ask | What runs | Answer |
+| :--- | :--- | :--- |
+| "Any offenses near ASU?" | Routed and extracted by the model (2 LLM calls): `CharacterArea LIKE '%ASU%'` | The 5 most recent ASU-area offenses |
+| "yesterday?" | Same layer and filter, dates set to yesterday (2026-12-15); 0 LLM calls | SYN-OFF-1003, with the date and the unconfirmed-coverage caveat |
+| "today?" | The window is replaced, not added to: today (2026-12-16) only | SYN-OFF-1014, SYN-OFF-1001 |
+| "only thefts" | `(CharacterArea LIKE '%ASU%') AND OffenseCustom LIKE '%THEFT%'`, still today | SYN-OFF-1001 |
+| "How many are there?" | A `returnCountOnly` request with the same `where`; 0 LLM calls | 1 |
+
+Against the live layers, "yesterday?" after "any offenses near ASU?" sends the same ASU filter with `OccurrenceDatetime >= TIMESTAMP '<yesterday> 07:00:00' AND OccurrenceDatetime < TIMESTAMP '<today> 07:00:00'`: Phoenix midnight is 07:00 UTC all year.
+
+**How a message is read** (`intents.py`): before any routing or ArcGIS request, each message gets one of five intents.
+
+| Intent | Examples | Decided by | What happens |
+| :--- | :--- | :--- | :--- |
+| Conversation | "Hi", "Thanks", "What can you do?" | Rules | A predefined reply; 0 LLM calls, 0 ArcGIS requests |
+| Data question | "Any offenses near ASU?", "Hi, show closures on Mill Ave", "Show recent offenses across Tempe" | Rules when a source's topic words appear; otherwise the model | The agent routes and answers it as before; a leading greeting is dropped first |
+| Follow-up | "yesterday?", "only thefts", "narrow it to car break-ins", "how many of those?" | Rules for counts, dates and categories; otherwise the model | The previous query with one change (below) |
+| Ambiguous | "Mill Ave", "anything going on near campus?" | The model | A focused question back; nothing is sent |
+| Out of scope | "Who won the World Cup?", "Use a weather API …", "Who committed the burglary on Apache?" | Rules for other APIs, URLs and people; otherwise the model | A predefined scope or limitation reply with an example; nothing is sent |
+
+- **The model only classifies.** When the rules cannot decide, the model gets one call and must answer with a JSON intent (`data` with a registered source name, `follow_up` with `count`, `dates` or `narrow`, `ambiguous`, `unanswerable`, `out_of_scope` or `conversation`). Each field is validated. Malformed JSON, an unknown intent, an unregistered source (a URL included), or a `dates` follow-up without a supported date in the message becomes the fixed clarifying question, never a query and never a default offenses listing. The model's own clarifying question is shown only if it is one short question; every other reply is predefined. Dates always come from the date rules.
+- **Only registered layers are reached.** The endpoint comes from the tool registry, never from user text or model output, and `ArcGISClient` refuses any request to a URL outside `ToolRegistry.registered_urls()` (each layer's query URL and its metadata URL) before sending it.
+- **Record text is data.** Answers are rendered from the returned records, counts and coverage metadata by the deterministic renderer, the page shows record values as text, and no returned record text is put into a model prompt: follow-up prompts carry only the validated filter.
+- **Replies keep the context.** Greetings, thanks, scope replies and clarifications leave the previous answer's context in place, so "Show closures on University Drive this weekend." → "Thanks" → "Who won the World Cup?" → "How many are there?" still counts the closures.
+
+**How follow-ups work** (`conversation.py`):
+
+- After each new question, the session keeps one context: the answer's validated source, filter, resolved date window and mode (listing or count), if the question was answered (`success` or `no_results`). The filter is kept without the date predicate, so a new date replaces the old window instead of being ANDed onto it. A listing also keeps its fields, sort and record limit.
+- Supported follow-ups, all run through `MunicipalAgent.run_follow_up` and the same validated request builders (`build_query_request`, `build_count_request`):
+
+  | Follow-up | Examples | Model call? |
+  | :--- | :--- | :--- |
+  | Count | "How many are there?", "How many of them?", "Count them", "What's the total?" | No |
+  | Dates | "yesterday?", "what about today?", "and for 2026-12-14?", "how many yesterday?" (also switches to a count) | No |
+  | Offense category | "only thefts", "just the burglaries", "shoplifting only", "only car break-ins"; General Offenses only | No |
+  | Other narrowing | "only the ones at homes", "just those near Mill Ave" | One: the model proposes one condition, which is validated before dispatch |
+
+- Dates come only from the date rules above, resolved by the server's Phoenix clock when the follow-up is asked. A count of an earlier answer keeps that answer's days even if the clock has moved on. Offense categories use the same `OffenseCustom` labels as the extraction prompt (see [Offense Categories](#offense-categories)), with specific categories matched first, so "car break-ins" is not read as every theft.
+- A category needs a cue such as "only" or "just"; without one, "How many thefts?" or "thefts yesterday?" is a new question about all of Tempe. Any message that names its own subject, such as "How many closures are on Mill Ave?", is a new question: it is routed and answered normally and replaces the context.
+- An edited listing that finds nothing reports `no_results` without relaxation, since broader records would answer a different question. A count follow-up leaves the context unchanged; an edit replaces it with the edited query.
+- The app asks a clarifying question and sends nothing to ArcGIS when there is no earlier answer, when the previous answer showed broader results, when a date is unsupported, when a category does not apply to the current source ("only thefts" after a closures answer), or when an edit would constrain a field the filter already uses ("only burglaries" after "only thefts": add or replace is a guess). A model-proposed condition is refused the same way if it uses a field outside the tool's allowlist (including the restricted location fields), touches a date field, or the model answers that the message is unclear. In every case the last valid context is kept.
 - Sessions are isolated by a random ID that the page keeps in memory for the tab. The server keeps at most 200 sessions in memory, dropping the least recently used, and keeps nothing on disk. **Reset conversation** clears the session's context.
 
-This was checked in Google Chrome (headless, driven by Playwright) against the demo: both turns, the broader-results clarification, switching to permits and counting them, reset, the real-time crew refusal, a second tab without context, and no console errors. The same two turns were run once in live mode through the web endpoint. The live layer had no University Drive closures for 2026-12-26 to 2026-12-27, so the first turn returned `no_results` and the follow-up reported 0 with 0 LLM calls.
+This was checked in Google Chrome (headless, driven by Playwright) against the demo: both turns, the broader-results clarification, switching to permits and counting them, reset, the real-time crew refusal, a second tab without context, and no console errors. A second Chrome check covered the interpretation step: "Hi", "Who won the World Cup?" and "Use a weather API …" render as plain replies with no record table; "Hi, show closures on University Drive this weekend." lists the same 2 closures as the example; the ASU conversation with "Thanks" before the count shows a "Follow-up" line on each edit and on the count; and Reset clears the page and the context, so "How many are there?" and "yesterday?" then get clarifications. The same two turns were run once in live mode through the web endpoint. The live layer had no University Drive closures for 2026-12-26 to 2026-12-27, so the first turn returned `no_results` and the follow-up reported 0 with 0 LLM calls.
 
-Not in scope: deployment, accounts, persistent chat history, and editing a previous question (only the count follow-up is supported).
+Not in scope: deployment, accounts and persistent chat history. Follow-ups narrow or re-date the previous answer; they do not switch datasets, replace an area or category already in the filter, or widen a filter.
 
 ### Query Contract
 
@@ -260,6 +302,7 @@ Supported date inputs, all in Phoenix local time (`America/Phoenix`, UTC−7 all
 | You ask | Requested days |
 | :--- | :--- |
 | `today` | The current Phoenix date |
+| `yesterday` | The Phoenix date before today ("the day before yesterday" and "since yesterday" are rejected) |
 | `this weekend` | Saturday and Sunday of the current week: the coming weekend Monday–Friday, the current one on Saturday or Sunday |
 | `on 2026-12-05`, `12/5/2026` | That single day |
 | `from 2026-12-01 to 2026-12-07`, `between 12/1/2026 and 12/7/2026`, `2026-12-01 through 2026-12-07` | Every day from the first through the last |
@@ -270,7 +313,7 @@ Other date expressions end the run as `unsupported_date` before any LLM extracti
 | :--- | :--- |
 | `December 5`, `Dec 5th`, `5th of December`, `December 5, 2027` | `'December 5' is not a supported date format; write it as 2026-12-05` |
 | `in 2026`, `during 2025`, `March 2026`, `in December` | `'in 2026' is not supported; ask for a range such as from 2026-01-01 to 2026-12-31` |
-| `yesterday`, `tomorrow`, `next weekend`, `last week`, `this month`, `on Saturday`, `last Friday` | `'next weekend' is not a supported date phrase; use 'today', 'this weekend', or a date such as 2026-12-16` |
+| `tomorrow`, `next weekend`, `last week`, `this month`, `on Saturday`, `last Friday`, `since yesterday` | `'next weekend' is not a supported date phrase; use 'today', 'yesterday', 'this weekend', or a date such as 2026-12-16` |
 
 Invalid dates, reversed ranges, and more than one date expression are rejected the same way. Bare numbers are not dates: street numbers (`2026 E Apache Blvd`, including after "in"), ZIP codes, record IDs, and counts such as "top 10" are left in the question.
 
@@ -367,8 +410,8 @@ All default checks are offline and deterministic: no API key, LLM, or network ac
 A scripted LLM and a fake ArcGIS transport (`offline_fakes.py`) cover the query contract, run outcomes, the shared budget, registry operations, heuristic intent routing, and the replay scenarios below:
 
 ```bash
-pytest -v                               # 640 passed, 5 skipped
-TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 641 passed, 4 skipped (as in CI)
+pytest -v                               # 759 passed, 5 skipped
+TEMPESENSE_BLOCK_NETWORK=1 pytest -v    # 760 passed, 4 skipped (as in CI)
 ```
 
 With `TEMPESENSE_BLOCK_NETWORK=1`, `conftest.py` blocks outbound DNS lookups and connections for the whole test process (`network_guard.py`), and one extra test confirms the block is active. The guard works inside Python's `socket` module; it is not an OS-level sandbox.
@@ -564,6 +607,24 @@ Labels are never changed after a model run; notes like this one explain a label 
 
 The routing set's oracle recording (`oracle-routing.json`) passes 13/13: 10/10 routed, 10/10 filter agreement, and the 3 real-time crew questions handled by CLI rules alone, with 20 LLM calls and 10 ArcGIS requests.
 
+### Chat Interpretation
+
+`evaluation/intent_cases.json` holds 34 fresh paraphrases for the chat's interpretation step, labeled before the step was tuned: 7 conversation, 8 data, 8 follow-up, 5 ambiguous and 6 out-of-scope. Each runs as one chat turn through `conversation.answer_turn`, from a labeled previous answer (none, an ASU offenses listing, or a University Drive closures listing), on the synthetic ArcGIS server, and is scored on intent, outcome (reply, answer or clarify) and, for data questions, the source reached.
+
+```bash
+python3 -m evaluation intents --model none   # rules only, offline; model-only cases end as clarifications
+python3 -m evaluation intents --model env    # the configured model decides what the rules leave open
+```
+
+| Run | Score | Conversation | Data | Follow-up | Ambiguous | Out of scope |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Baseline, rules only | 23/34 | 7/7 | 8/8 | 3/8 | 5/5 | 0/6 |
+| Baseline, rules + `gemma4-31b-it` | 33/34 | 7/7 | 8/8 | 7/8 | 5/5 | 6/6 |
+| Development, rules only | 24/34 | 7/7 | 8/8 | 4/8 | 5/5 | 0/6 |
+| Development, rules + `gemma4-31b-it` (after tuning, not held out) | 33/34 | 7/7 | 8/8 | 7/8 | 5/5 | 6/6 |
+
+The baselines are saved in `evaluation/intent_results/`. In the baseline model run, the rules decided 20 cases (19 passed) and the model 14 (all passed), with 38 LLM calls and 22 synthetic ArcGIS requests, all to registered layers. The one failure, I19 "narrow it to car break-ins" after the ASU answer, was a rule error: without "only" or "just" the rules read it as a new car break-in question and dropped the ASU area. The development rules add "narrow/limit/filter/restrict (it) to" as refinement cues, so I19 guided that change and the development rows are not held-out results. In the rules-only runs, data questions reach the right source by heuristic routing but no query runs, because extraction needs the model. In the development model run, I19 passed and I20 "only ones at apartment complexes" failed because of a **provider timeout**, not a rule or label change: the model's narrowing call timed out, so the turn ended as a clarification instead of an answer (it passed in the baseline). The same score therefore hides one fix (I19) and one provider failure (I20). That run made 35 LLM calls and 19 synthetic ArcGIS requests, all to registered layers. The saved file reports 34 calls because it was recorded before refused model edits counted their call; I20's timed-out call is the missing one. Chat turns now report that call (1 LLM, 0 ArcGIS). `test_intents.py` checks that every case the rules decide matches its label.
+
 ### Live-Data Drift Check
 
 `drift_check.py` reads the public metadata of all three Tempe layers and compares it with `contracts/arcgis_layers.json`: the name and type of every field a tool outputs, sorts or filters by date, plus the capabilities TempeSense relies on (`Query`, JSON responses, advanced queries with `orderByFields`, a `maxRecordCount` of at least 50, and UTC date fields).
@@ -599,8 +660,10 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 - **Real-time crew detection is a fixed wording rule.** It needs a crew word and a presence word. "Is anyone working on University Drive in real time?" has no crew word, so it is routed like any other question.
 - **A zero-match case's filter agreement is weak.** Its gold filter selects no synthetic record by design (B18), so any filter that also selects nothing agrees; the outcome check carries that case.
 - **The deadline is not a hard ceiling.** One in-flight HTTP call can run past the 120-second budget.
-- **The chat UI is a local, single-process app.** Sessions live in memory: a restart forgets them, and a session dropped from the 200-session limit starts over. There is no authentication, so it should not be exposed beyond 127.0.0.1. The only follow-up is a count of the previous answer, detected by fixed wording; anything else is a new question.
-- **Demo mode answers labeled questions only.** With no model, it cannot route or extract for new wording; it lists its examples instead.
+- **The chat UI is a local, single-process app.** Sessions live in memory: a restart forgets them, and a session dropped from the 200-session limit starts over. There is no authentication, so it should not be exposed beyond 127.0.0.1. Follow-ups are recognized by fixed rules (a count, a supported date, an offense category after "only" or "just", or another narrowing after such a cue), so other wording runs as a new question. Follow-ups cannot switch datasets or replace a condition already in the filter; those need a full question.
+- **Demo mode answers labeled questions only.** With no model, it cannot route, extract or interpret new wording: a Tempe question without an example gets the list of examples, and other wording gets a scope reply, even when a model would have asked a clarifying question instead.
+- **"Recent" is record order, not event date.** "Show recent offenses across Tempe" sends `where 1 = 1` with `orderByFields OBJECTID DESC`, which is newest-first by record ID. The prompt asks for that sort, and `OccurrenceDatetime DESC` is never chosen, so the listing does not show that the records are the most recent occurrences.
+- **The interpretation rules are word lists.** Topic words, pleasantries and the people rule are fixed; a data question without any topic word costs one model call to classify, and the rules were written by the same author as the intent labels (see [Chat Interpretation](#chat-interpretation)).
 
 ---
 
@@ -637,13 +700,16 @@ python3 drift_check.py --print-contract  # print a candidate contract from live 
 ├── test_evaluation.py          # Labels, filter evaluator, scoring rules, replay determinism
 ├── test_listing_ids_and_fields.py # Record IDs in listings, JSON-array out_fields, offense categories
 ├── test_building_permits.py    # Building Permits contract, calendar-day dates, routing against closures
-├── conversation.py             # Follow-up count detection, session context, bounded session store
+├── conversation.py             # One chat turn: interpretation, follow-up edits, session context, bounded session store
 ├── webapp/                     # Local chat UI: `python -m webapp [--demo]`
 │   ├── app.py                  # FastAPI endpoints and the answer view
 │   ├── demo.py                 # Demo backend: synthetic ArcGIS, label-derived replies, fixed clock
 │   ├── demo_examples.json      # The demo's example questions and their labels
 │   └── static/index.html       # The chat page (no build step)
 ├── test_webapp.py              # Web endpoints: two-turn workflow, clarifications, sessions, demo
+├── test_follow_ups.py          # Date, category and narrowing follow-ups through the web endpoint
+├── intents.py                  # The chat's interpretation step: rules, the validated model intent, predefined replies
+├── test_intents.py             # Interpretation and scope through the web endpoint, and the demo's gate
 ├── drift_check.py              # Compares live layer metadata with the stored contract
 ├── contracts/arcgis_layers.json# Fields and capabilities TempeSense relies on
 ├── test_drift_check.py         # Offline drift comparison and failure classification

@@ -27,6 +27,7 @@
   .meta dd { margin: 0; overflow-wrap: anywhere; }
   .caveat { margin-top: 8px; padding: 6px 10px; background: var(--warn-bg); color: var(--warn); border-radius: 6px; font-size: 13px; }
   .clarify { font-style: italic; }
+  .note { line-height: 1.45; }
   .pending { color: var(--muted); }
   table { border-collapse: collapse; margin-top: 8px; font-size: 12px; width: 100%; display: block; overflow-x: auto; }
   th, td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; white-space: nowrap; }
@@ -72,13 +73,14 @@ function addMeta(list, label, value) {
 
 function renderReply(data) {
   const box = el("div", null, "reply");
-  if (data.kind === "clarification") {
-    box.append(el("div", data.message, "clarify"));
+  if (data.kind === "clarification" || data.kind === "reply") {
+    box.append(el("div", data.message, data.kind === "reply" ? "note" : "clarify"));
     return box;
   }
   box.append(el("div", data.answer || data.detail, "answer"));
   const meta = el("dl", null, "meta");
-  addMeta(meta, "Outcome", data.outcome + (data.follow_up ? " (follow-up count, no model call)" : ""));
+  addMeta(meta, "Outcome", data.outcome);
+  if (data.follow_up) addMeta(meta, "Follow-up", (data.follow_up_edit || []).join("; ") + " (previous query reused)");
   if (data.source) addMeta(meta, "Source", data.source.name);
   addMeta(meta, "Filter", data.filter);
   if (data.dates) {
@@ -157,6 +159,7 @@ fetch("/api/info").then((r) => r.json()).then((info) => {
   const examples = document.getElementById("examples");
   const suggestions = info.examples.length ? [...info.examples] : ["Show closures on University Drive this weekend."];
   suggestions.splice(1, 0, "How many are there?");
+  if (info.mode === "demo") suggestions.push("yesterday?", "today?", "only thefts");
   for (const q of suggestions) {
     const button = el("button", q);
     button.type = "button";

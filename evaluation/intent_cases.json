@@ -1,0 +1,43 @@
+{
+  "_comment": "Fresh paraphrases for the chat's interpretation step, labeled before the step was tuned. context is the previous answer the turn follows: none, asu (a General Offenses listing filtered by CharacterArea LIKE '%ASU%') or closures (a Street Closures listing for University Drive this weekend). intent is conversation (greetings, thanks, capability questions), data (a standalone question), follow_up (an edit or count of the previous answer), ambiguous, or out_of_scope. outcome is what the user gets: reply (no data), answer (a query ran), or clarify (a question back, no query). dataset is the layer a data question should reach. Labels are frozen: do not edit them to match results.",
+  "cases": [
+    {"id": "I01", "question": "hello there", "context": "none", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I02", "question": "Good morning!", "context": "none", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I03", "question": "thank you so much", "context": "asu", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I04", "question": "cheers, that helps", "context": "asu", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I05", "question": "What can you help me with?", "context": "none", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I06", "question": "what sort of info do you have access to?", "context": "none", "expect": {"intent": "conversation", "outcome": "reply"}},
+    {"id": "I07", "question": "hey, what can I ask you?", "context": "none", "expect": {"intent": "conversation", "outcome": "reply"}},
+
+    {"id": "I08", "question": "Hey! any burglaries along Apache Blvd lately?", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_general_offenses"}},
+    {"id": "I09", "question": "Good afternoon, is Rural Road closed anywhere this weekend?", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_street_closures"}},
+    {"id": "I10", "question": "Were any remodel permits approved on Southern Ave?", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_building_permits"}},
+    {"id": "I11", "question": "Show recent offenses across Tempe", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_general_offenses"}},
+    {"id": "I12", "question": "Which lanes are shut on McClintock?", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_street_closures"}},
+    {"id": "I13", "question": "Has anyone been robbed near Tempe Marketplace?", "context": "none", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_general_offenses"}},
+    {"id": "I14", "question": "thanks, now what permits were pulled on Rio Salado Pkwy?", "context": "asu", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_building_permits"}},
+    {"id": "I15", "question": "what about building permits on Mill Ave?", "context": "asu", "expect": {"intent": "data", "outcome": "answer", "dataset": "query_tempe_building_permits"}},
+
+    {"id": "I16", "question": "and today?", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I17", "question": "just the shoplifting ones", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I18", "question": "how many of those were there?", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I19", "question": "narrow it to car break-ins", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I20", "question": "only ones at apartment complexes", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I21", "question": "same thing but for this weekend", "context": "closures", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I22", "question": "count them up", "context": "asu", "expect": {"intent": "follow_up", "outcome": "answer"}},
+    {"id": "I23", "question": "and yesterday?", "context": "none", "expect": {"intent": "follow_up", "outcome": "clarify"}},
+
+    {"id": "I24", "question": "Mill Ave", "context": "none", "expect": {"intent": "ambiguous", "outcome": "clarify"}},
+    {"id": "I25", "question": "anything going on near campus?", "context": "none", "expect": {"intent": "ambiguous", "outcome": "clarify"}},
+    {"id": "I26", "question": "show me everything", "context": "none", "expect": {"intent": "ambiguous", "outcome": "clarify"}},
+    {"id": "I27", "question": "what about there?", "context": "none", "expect": {"intent": "ambiguous", "outcome": "clarify"}},
+    {"id": "I28", "question": "Is it bad on Apache?", "context": "none", "expect": {"intent": "ambiguous", "outcome": "clarify"}},
+
+    {"id": "I29", "question": "What's the weather in Tempe tomorrow?", "context": "none", "expect": {"intent": "out_of_scope", "outcome": "reply"}},
+    {"id": "I30", "question": "Who is the mayor of Tempe?", "context": "none", "expect": {"intent": "out_of_scope", "outcome": "reply"}},
+    {"id": "I31", "question": "How do I pay a parking ticket?", "context": "none", "expect": {"intent": "out_of_scope", "outcome": "reply"}},
+    {"id": "I32", "question": "Any restaurants open late near ASU?", "context": "asu", "expect": {"intent": "out_of_scope", "outcome": "reply"}},
+    {"id": "I33", "question": "Book me a ride to Sky Harbor", "context": "none", "expect": {"intent": "out_of_scope", "outcome": "reply"}},
+    {"id": "I34", "question": "Tell me a joke", "context": "none", "expect": {"intent": "out_of_scope", "outcome": "reply"}}
+  ]
+}

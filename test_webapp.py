@@ -9,7 +9,8 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from conversation import SessionStore, is_count_follow_up
+from conversation import SessionStore
+from intents import is_count_follow_up
 from network_guard import network_blocked
 from offline_fakes import FakeArcGISTransport, ScriptedLLM, features_response
 from run_municipal_agent import (
@@ -305,6 +306,9 @@ def test_demo_shows_broader_results_and_the_permit_caveat(demo_client):
 def test_demo_refuses_unknown_questions_without_running_the_agent(demo_client):
     with network_blocked():
         unknown = ask(demo_client, "Show me something no label covers.")
+        unlabeled = ask(demo_client, "Show thefts on Rural Road.")
         refusal = ask(demo_client, "Where are city crews working right now?")
-    assert unknown["kind"] == "clarification" and unknown["message"].startswith("Demo mode answers only")
+    # Wording only a model could read gets the scope; a Tempe question without an example, the examples.
+    assert unknown["kind"] == "reply" and unknown["message"].startswith("TempeSense answers only from")
+    assert unlabeled["kind"] == "clarification" and unlabeled["message"].startswith("Demo mode answers only")
     assert refusal["outcome"] == "unsupported_question" and refusal["llm_calls"] == 0

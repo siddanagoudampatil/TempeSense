@@ -1,53 +1,60 @@
 """
-Multi-turn conversations over the agent: one follow-up workflow and bounded,
+Multi-turn conversations over the agent: one turn at a time, with bounded,
 isolated in-memory sessions.
 
-The only follow-up is a count of the previous answer ("How many are there?").
-It reuses the previous successful query's validated source, filter and
-resolved date window through MunicipalAgent.count_follow_up, so it makes no
-LLM call. Any other question is a new standalone question that establishes
-its own context.
+Each message is first interpreted (intents.py): a predefined reply, a
+clarifying question, a standalone data question, or a follow-up to the
+previous answer. Only data questions and follow-ups reach ArcGIS, always
+through the agent's validated request builders and the registered tools'
+endpoints.
+
+A follow-up reuses the previous answer's validated source, filter, resolved
+dates and mode (its QueryContext) and changes one thing: a count, the dates,
+an offense category, or one model-proposed narrowing condition that is
+validated before dispatch. Replies, clarifications and refused follow-ups
+keep the last valid context; a new data question replaces it.
 """
 
 from __future__ import annotations
 
-import re
 import secrets
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from run_municipal_agent import MunicipalAgent, QueryContext
-
-# A count that refers back to the previous answer and names nothing new. A
-# question that names its own subject ("How many closures are on Mill Ave?")
-# does not match and runs as a new question.
-_COUNT_FOLLOW_UP = re.compile(
-    r"^\s*(?:and|so|ok(?:ay)?|now)?[\s,]*"
-    r"(?:how\s+many(?:\s+(?:are|is|were)\s+(?:there|they|those|these|that))?(?:\s+of\s+(?:them|those|these))?"
-    r"|count\s+(?:them|those|these|that)"
-    r"|what(?:'s|\s+is)\s+the\s+(?:total|count))"
-    r"(?:\s+(?:in\s+total|altogether|total))?\s*[?.!]*\s*$",
-    re.IGNORECASE,
+from intents import (
+    AMBIGUOUS,
+    CONVERSATION,
+    COUNT,
+    DATA,
+    MODEL_EDIT,
+    OUT_OF_SCOPE,
+    FollowUp,
+    Interpretation,
+    describe,
+    interpret,
 )
+from run_municipal_agent import FollowUpEdit, FollowUpRejected, MunicipalAgent, QueryContext
 
 NO_CONTEXT_MESSAGE = (
     "Which records should I count? There is no earlier answer in this conversation to count. "
     "Ask a full question first, such as \"Show closures on University Drive this weekend\", "
     "or ask the count directly, such as \"How many closures are on University Drive this weekend?\""
 )
+NO_CONTEXT_EDIT_MESSAGE = (
+    "Which records should I change? There is no earlier answer in this conversation to apply that to. "
+    "Ask a full question, such as \"Any offenses near ASU yesterday?\""
+)
 BROADENED_MESSAGE = (
     "The last answer showed broader results, because the original query found no records. "
     "Should I count the original query or the broader one? Please ask the count as a full question "
     "that names what to count, so the filter is clear."
 )
-
-
-def is_count_follow_up(question: str) -> bool:
-    """True for a count that refers to the previous answer and names no subject of its own."""
-    return bool(_COUNT_FOLLOW_UP.match(question))
-
+BROADENED_EDIT_MESSAGE = (
+    "The last answer showed broader results, because the original query found no records, so it is "
+    "unclear which query to change. Please ask a full question that names what you want."
+)
 
 @dataclass
 class Session:
@@ -91,20 +98,92 @@ class SessionStore:
 def answer_turn(agent: MunicipalAgent, session: Session, question: str) -> Dict[str, Any]:
     """
     Answer one turn and update the session's context. Returns {"kind": ...}
-    with kind "answer" (and the agent's result) or "clarification" (and a
-    message), in which case no LLM call or ArcGIS request was made.
+    with kind "answer" (and the agent's result), "reply" (a predefined reply)
+    or "clarification" (a question back); replies and clarifications make no
+    ArcGIS request. "intent" says how the message was read and
+    "interpretation_llm_calls" whether that took a model call.
     """
-    if is_count_follow_up(question):
-        context = session.context
-        if context is None:
-            return {"kind": "clarification", "message": NO_CONTEXT_MESSAGE, "follow_up": True}
-        if context.broadened:
-            return {"kind": "clarification", "message": BROADENED_MESSAGE, "follow_up": True}
-        result = agent.count_follow_up(question, context)
-        return {"kind": "answer", "result": result, "follow_up": True}
+    interpretation = interpret(agent, question, session.context)
+    turn = _answer(agent, session, interpretation)
+    return {**turn, **describe(interpretation), "interpretation_llm_calls": interpretation.llm_calls}
 
-    result = agent.run(question)
-    # A new question replaces the context, so a later follow-up never counts an
-    # older answer; a question that ends without an answer leaves none.
-    session.context = QueryContext.from_result(result)
-    return {"kind": "answer", "result": result, "follow_up": False}
+
+def _answer(agent: MunicipalAgent, session: Session, interpretation: Interpretation) -> Dict[str, Any]:
+    if interpretation.intent in (CONVERSATION, OUT_OF_SCOPE):
+        return {"kind": "reply", "message": interpretation.message, "follow_up": False}
+    if interpretation.intent == AMBIGUOUS:
+        return {"kind": "clarification", "message": interpretation.message, "follow_up": False}
+    if interpretation.intent == DATA:
+        result = agent.run(interpretation.question, explicit_tool_name=interpretation.dataset)
+        # A new question replaces the context, so a follow-up never edits an older
+        # answer; a question that ends without an answer leaves none.
+        session.context = QueryContext.from_result(result)
+        return {"kind": "answer", "result": result, "follow_up": False}
+    return _answer_follow_up(agent, session, interpretation.question, interpretation.follow_up)
+
+
+def _answer_follow_up(agent: MunicipalAgent, session: Session, question: str, follow_up: FollowUp) -> Dict[str, Any]:
+    context = session.context
+    if context is None:
+        return _clarify(NO_CONTEXT_MESSAGE if follow_up.kind == COUNT else NO_CONTEXT_EDIT_MESSAGE)
+    if context.broadened:
+        return _clarify(BROADENED_MESSAGE if follow_up.kind == COUNT else BROADENED_EDIT_MESSAGE)
+    if follow_up.kind == COUNT:
+        # A count asks about the current answer without changing it, so the context stays.
+        result = agent.count_follow_up(question, context)
+        return {"kind": "answer", "result": result, "follow_up": True, "edit": ["counted the previous query"]}
+    if follow_up.date_error:
+        return _clarify(f"I could not apply that date: {follow_up.date_error}. The previous answer is unchanged.")
+
+    try:
+        edit = _edit_for(agent, context, follow_up)
+        result = agent.run_follow_up(question, context, edit)
+    except FollowUpRejected as rejection:
+        return _clarify(
+            f"{rejection} The previous answer is unchanged; ask a full question to start over.",
+            llm_calls=rejection.llm_calls,
+        )
+    # A run that failed upstream leaves the last valid context in place.
+    session.context = QueryContext.from_result(result) or context
+    return {"kind": "answer", "result": result, "follow_up": True, "edit": _describe(context, follow_up)}
+
+
+def _edit_for(agent: MunicipalAgent, context: QueryContext, follow_up: FollowUp) -> FollowUpEdit:
+    narrow_where = None
+    if follow_up.categories:
+        tool = agent.registry.get(context.tool_name)
+        applicable = tool.category_filters if tool is not None else ()
+        if any(category not in applicable for category in follow_up.categories):
+            labels = ", ".join(category.label for category in follow_up.categories)
+            raise FollowUpRejected(
+                f"Categories such as {labels} apply to General Offenses, but the previous answer is from "
+                f"{tool.display_name if tool is not None else context.tool_name}."
+            )
+        conditions = [category.condition for category in follow_up.categories]
+        narrow_where = conditions[0] if len(conditions) == 1 else f"({' OR '.join(conditions)})"
+    return FollowUpEdit(
+        date_window=follow_up.date_window,
+        narrow_where=narrow_where,
+        model_narrowing=follow_up.kind == MODEL_EDIT,
+        count=follow_up.count,
+    )
+
+
+def _describe(context: QueryContext, follow_up: FollowUp) -> List[str]:
+    """The changes a follow-up made, in words for the page."""
+    changes = []
+    if follow_up.date_window is not None:
+        before = context.date_window.describe() if context.date_window is not None else "all dates"
+        changes.append(f"dates: {before} -> {follow_up.date_window.describe()}")
+    if follow_up.categories:
+        changes.append(f"only {' or '.join(category.label for category in follow_up.categories)}")
+    if follow_up.kind == MODEL_EDIT:
+        changes.append("narrowed by a model-proposed condition, validated before dispatch")
+    if follow_up.count:
+        changes.append("counted instead of listed")
+    return changes
+
+
+def _clarify(message: str, llm_calls: int = 0) -> Dict[str, Any]:
+    # A clarification never sends an ArcGIS request; llm_calls is a refused model edit's call.
+    return {"kind": "clarification", "message": message, "follow_up": True, "llm_calls": llm_calls}

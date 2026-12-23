@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from evaluation.harness import CASE_SETS, ROUTING_PROMPT_PREFIX, load_cases
+from intents import INTENT_PROMPT_PREFIX
 from evaluation.synthetic import SyntheticArcGISTransport
 from run_municipal_agent import LLMUnavailableError, MunicipalAgent, build_default_tool_registry
 
@@ -61,6 +62,8 @@ class DemoModel:
         label = self._catalog.label(messages[1]["content"])
         if label is None:
             raise LLMUnavailableError("demo mode has no reply for this question")
+        if messages[0]["content"].startswith(INTENT_PROMPT_PREFIX):
+            return json.dumps({"intent": "data", "dataset": label["tool"]})
         if messages[0]["content"].startswith(ROUTING_PROMPT_PREFIX):
             return json.dumps({"tool_name": label["tool"], "reasoning": "demo label"})
         # Extra messages after the question carry feedback: a correction, a repair

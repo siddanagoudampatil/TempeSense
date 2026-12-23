@@ -1,5 +1,5 @@
 """
-Entry point: python -m evaluation {run,replay}
+Entry point: python -m evaluation {run,replay,intents}
 
   run --model oracle   Run every case with label-derived replies (no key needed)
                        and write evaluation/recordings/oracle[-paraphrase].json.
@@ -11,11 +11,16 @@ Entry point: python -m evaluation {run,replay}
   replay [PATH ...]    Re-score recordings offline (network blocked, no key) and
                        check the scores match the recorded ones. Defaults to
                        every file in evaluation/recordings/.
+  intents --model none Run the chat interpretation cases (intent_cases.json) as
+                       chat turns on synthetic data with rules only, offline.
+  intents --model env  The same with the configured model deciding what the
+                       rules leave open.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import statistics
 import sys
@@ -55,8 +60,40 @@ def main(argv: List[str] = None) -> int:
     replay = commands.add_parser("replay", help="re-score recordings offline and check them")
     replay.add_argument("recordings", nargs="*", type=Path)
     replay.add_argument("--show", metavar="CASE_ID", help="print one case's full CLI output from the first recording with it")
+    intents = commands.add_parser("intents", help="run the chat interpretation cases")
+    intents.add_argument("--model", choices=["none", "env"], required=True)
+    intents.add_argument("--output", type=Path, help="write per-case results as JSON")
     args = parser.parse_args(argv)
+    if args.command == "intents":
+        return _intents(args)
     return _run(args) if args.command == "run" else _replay(args)
+
+
+def _intents(args: argparse.Namespace) -> int:
+    import json
+
+    from evaluation.intent_eval import NoModel, format_intent_report, load_intent_cases, run_case
+
+    if args.model == "env":
+        if not os.getenv("OPENAI_API_KEY", "").strip():
+            print("No model key is configured (OPENAI_API_KEY).", file=sys.stderr)
+            return 2
+        llm, model_name = MunicipalAgent._llm_from_environment(), os.getenv("OPENAI_MODEL", "default model")
+    else:
+        llm, model_name = NoModel(), NoModel.name
+    results = []
+    for case in load_intent_cases():
+        # The CLI trace of each turn goes nowhere; the report below is the output.
+        with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink):
+            if args.model == "none":
+                with network_blocked():
+                    results.append(run_case(case, llm))
+            else:
+                results.append(run_case(case, llm))
+    print(format_intent_report(results, model_name))
+    if args.output:
+        args.output.write_text(json.dumps({"model": model_name, "results": results}, indent=2) + "\n", encoding="utf-8")
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:

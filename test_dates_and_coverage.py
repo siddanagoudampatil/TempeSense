@@ -78,6 +78,14 @@ def test_supported_date_inputs_are_inclusive(question, first, last):
     assert (window.first_day, window.last_day) == (first, last)
 
 
+def test_yesterday_is_the_phoenix_day_before_today():
+    window = parse_date_window("Any offenses near ASU yesterday?", WEDNESDAY)
+    assert (window.first_day, window.last_day, window.phrase) == (date(2026, 12, 15), date(2026, 12, 15), "yesterday")
+    # Phoenix has no DST, so the window is always 07:00 UTC to 07:00 UTC.
+    assert window.start_utc == datetime(2026, 12, 15, 7, tzinfo=timezone.utc)
+    assert window.end_utc == datetime(2026, 12, 16, 7, tzinfo=timezone.utc)
+
+
 @pytest.mark.parametrize("question", ["the five most recent offenses", "closures on Mill Ave", "thefts in 85281"])
 def test_questions_without_dates_have_no_window(question):
     assert parse_date_window(question, WEDNESDAY) is None
@@ -86,7 +94,8 @@ def test_questions_without_dates_have_no_window(question):
 @pytest.mark.parametrize(
     "question, reason",
     [
-        ("thefts yesterday", "not a supported date phrase"),
+        ("thefts the day before yesterday", "not a supported date phrase"),
+        ("thefts since yesterday", "not a supported date phrase"),
         ("closures tomorrow", "not a supported date phrase"),
         ("closures next weekend", "not a supported date phrase"),
         ("closures over the weekend", "not a supported date phrase"),
